@@ -17,6 +17,7 @@ class RollingLogger;
 class MediaRegistry;
 class ModuleScanner;
 class LocalServer;
+class WindowManager;
 
 class App {
 public:
@@ -50,6 +51,7 @@ private:
     std::unique_ptr<ConfigStore> configStore_;
     std::unique_ptr<MediaRegistry> mediaRegistry_;
     std::unique_ptr<ModuleScanner> moduleScanner_;
+    std::unique_ptr<WindowManager> windowManager_;
     std::unique_ptr<LocalServer> localServer_;
 };
 

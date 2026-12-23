@@ -11,6 +11,7 @@ namespace tassel::cef {
 struct HookCallbacks {
     std::function<void()> onBeforeCefInitialize;
     std::function<int()> resolveRemoteDebugPort;
+    std::function<void(void* hwnd)> onWindowDiscovered;
     std::function<void(_cef_browser_t*, _cef_frame_t*, const std::string& url)> onMainFrameLoadStart;
     std::function<void(const std::string& url)> onResourceObserved;
 };

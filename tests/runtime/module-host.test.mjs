@@ -60,6 +60,7 @@ function createMockNcm() {
     getState: () => null,
     getPlayingSong: () => null,
     getPlayingState: () => null,
+    getPlayingStateCode: () => null,
     getPlayingList: () => null,
     getLyricState: () => null,
     getResourceName: () => null,
@@ -252,4 +253,63 @@ test("ncm api wraps redux store selectors and subscriptions", () => {
   state = { ...state, playing: { playingState: "Playing", resourceName: "Song C" } };
   for (const fn of listeners) fn();
   assert.equal(changes.length, 1);
+});
+
+test("maps numeric playingState enum values from NCM 3.1.33", () => {
+  let code = -1;
+  const mockStore = {
+    getState: () => ({ playing: { playingState: code } }),
+    dispatch: (a) => a,
+    subscribe: () => () => {},
+  };
+  const ncm = createNcmApi(() => mockStore);
+  assert.equal(ncm.getPlayingState(), "End");
+  assert.equal(ncm.getPlayingStateCode(), -1);
+  code = 0;
+  assert.equal(ncm.getPlayingState(), "Stop");
+  code = 1;
+  assert.equal(ncm.getPlayingState(), "Pause");
+  code = 2;
+  assert.equal(ncm.getPlayingState(), "Playing");
+});
+
+test("respects enabled flag and toggles modules dynamically", async () => {
+  let activeStyles = 0;
+  const bridge = createMockBridge();
+  const host = new ModuleHost({
+    page: "main",
+    bridge,
+    ncm: createMockNcm(),
+    styleAdapter: {
+      inject: () => {
+        activeStyles += 1;
+        return () => {
+          activeStyles -= 1;
+        };
+      },
+    },
+  });
+  host.register({
+    id: "opt-in",
+    name: "Opt In",
+    description: "",
+    pages: ["main"],
+    defaultConfig: { enabled: false },
+    activate(ctx) {
+      ctx.style.inject(".opt{}");
+    },
+  });
+  await host.activateAll();
+  assert.deepEqual(host.summary().active, []);
+  assert.equal(activeStyles, 0);
+
+  await host.setModuleEnabled("opt-in", true);
+  assert.deepEqual(host.summary().active, ["opt-in"]);
+  assert.equal(activeStyles, 1);
+  assert.equal(bridge.configs["opt-in"].enabled, true);
+
+  await host.setModuleEnabled("opt-in", false);
+  assert.deepEqual(host.summary().active, []);
+  assert.equal(activeStyles, 0);
+  assert.equal(bridge.configs["opt-in"].enabled, false);
 });

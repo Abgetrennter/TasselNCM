@@ -8,6 +8,7 @@
 #include "server/LocalServer.h"
 #include "server/MediaRegistry.h"
 #include "server/ModuleScanner.h"
+#include "win32/WindowManager.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -166,10 +167,12 @@ void testLocalServerAuthAndRoutes() {
     tassel::ProbeTracker probe;
     tassel::ModuleScanner scanner(tmp.path() / L"modules");
     scanner.scan();
+    tassel::MediaRegistry mediaRegistry;
+    tassel::WindowManager windowManager;
 
     tassel::LocalServer server(
         {"0.1.0", "3.1.33.0", tmp.path()},
-        store, logger, probe, scanner);
+        store, logger, probe, scanner, mediaRegistry, windowManager);
     expect(server.start(), "LocalServer starts");
     expect(server.port() > 0, "LocalServer binds valid port");
 
@@ -205,6 +208,47 @@ void testLocalServerAuthAndRoutes() {
     auto traversal = client.Get("/api/modules/sample/../../outside.txt", authHeaders);
     expect(traversal && (traversal->status == 404 || traversal->status == 400),
            "module traversal blocked over HTTP");
+
+    // Window corner validation
+    auto badCorner = client.Post("/api/window/corner", authHeaders,
+                                 R"({"mode":"bogus"})", "application/json");
+    expect(badCorner && badCorner->status == 400, "invalid corner mode returns 400");
+
+    auto goodCorner = client.Post("/api/window/corner", authHeaders,
+                                  R"({"mode":"round"})", "application/json");
+    expect(goodCorner && goodCorner->status == 200, "valid corner mode returns 200");
+
+    // Media registration + full & Range streaming
+    const auto mediaPath = tmp.path() / L"sample.bin";
+    writeText(mediaPath, "0123456789abcdef");
+
+    const nlohmann::json missingBody = {{"path", tassel::utf8::fromWide((tmp.path() / L"none.bin").wstring())}};
+    auto missingMedia = client.Post("/api/media/register", authHeaders,
+                                    missingBody.dump(), "application/json");
+    expect(missingMedia && missingMedia->status == 404, "missing media returns 404");
+
+    const nlohmann::json regBody = {{"path", tassel::utf8::fromWide(mediaPath.wstring())}};
+    auto regRes = client.Post("/api/media/register", authHeaders,
+                              regBody.dump(), "application/json");
+    expect(regRes && regRes->status == 200, "register media returns 200");
+    const auto regJson = nlohmann::json::parse(regRes->body);
+    const std::string mediaId = regJson["id"].get<std::string>();
+
+    auto fullMedia = client.Get(("/media/" + mediaId).c_str());
+    expect(fullMedia && fullMedia->status == 200 && fullMedia->body == "0123456789abcdef",
+           "GET /media/:id returns full payload");
+    expect(fullMedia->get_header_value("Accept-Ranges") == "bytes",
+           "Accept-Ranges header present");
+
+    httplib::Headers rangeHeaders{{"Range", "bytes=2-5"}};
+    auto partMedia = client.Get(("/media/" + mediaId).c_str(), rangeHeaders);
+    expect(partMedia && partMedia->status == 206 && partMedia->body == "2345",
+           "Range GET returns 206 with exact slice");
+    expect(partMedia->get_header_value("Content-Range") == "bytes 2-5/16",
+           "Content-Range matches requested slice");
+
+    auto unknownMedia = client.Get("/media/00000000000000000000000000000000");
+    expect(unknownMedia && unknownMedia->status == 404, "unknown media id returns 404");
 
     server.stop();
 }

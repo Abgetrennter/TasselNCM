@@ -1,12 +1,15 @@
+import { bgEnhancedModule } from "../../modules/bg-enhanced";
+import { roundCornerModule } from "../../modules/round-corner";
 import { TasselBridge } from "./bridge";
 import { ModuleHost } from "./module-host";
 import { createNcmApi } from "./ncm";
 import type { TasselGlobalApi, TasselModule } from "./types";
+import { SettingsPanel } from "./ui/settings-panel";
 
 const diagnosticsSmokeModule: TasselModule<{ enabled: boolean }> = {
   id: "diagnostics-smoke",
-  name: "Phase 1 Diagnostics",
-  description: "Waits for NCM Redux store and logs state shape for verification.",
+  name: "运行时诊断",
+  description: "启动时等待网易云 Redux Store 就绪并记录状态摘要到 tassel.log。",
   pages: ["main", "subapp"],
   defaultConfig: { enabled: true },
   activate(ctx) {
@@ -18,7 +21,7 @@ const diagnosticsSmokeModule: TasselModule<{ enabled: boolean }> = {
       }
       const info = ctx.ncm.inspectStore();
       ctx.log.info(
-        `Store ready on page=${ctx.page}: topKeys=${info.topKeys.length}, playingKeys=[${info.playingKeys.slice(0, 12).join(",")}], lyricKeys=[${info.lyricKeys.join(",")}]`,
+        `Store ready on page=${ctx.page}: topKeys=${info.topKeys.length}, playingState=${ctx.ncm.getPlayingState() ?? "unknown"}, lyricKeys=[${info.lyricKeys.join(",")}]`,
       );
     });
   },
@@ -47,6 +50,27 @@ function init(): void {
   });
 
   host.register(diagnosticsSmokeModule);
+  host.register(roundCornerModule);
+  host.register(bgEnhancedModule);
+
+  let settingsPanel: SettingsPanel | null = null;
+  if (bootstrap.page === "main") {
+    const mountPanel = () => {
+      if (document.body && !settingsPanel) {
+        settingsPanel = new SettingsPanel({
+          version: bootstrap.version,
+          ncmVersion: bootstrap.ncmVersion,
+          host,
+          bridge,
+        });
+      }
+    };
+    if (document.body) {
+      mountPanel();
+    } else {
+      window.addEventListener("DOMContentLoaded", mountPanel, { once: true });
+    }
+  }
 
   const api: TasselGlobalApi = {
     version: bootstrap.version,
@@ -55,7 +79,11 @@ function init(): void {
     meta: () => bridge.getMeta(),
     getConfig: () => bridge.getConfig(),
     setModuleConfig: (moduleId, partial) => host.setModuleConfig(moduleId, partial),
+    setModuleEnabled: (moduleId, enabled) => host.setModuleEnabled(moduleId, enabled),
     listModules: async () => host.summary(),
+    openSettings: () => settingsPanel?.open(),
+    closeSettings: () => settingsPanel?.close(),
+    toggleSettings: () => settingsPanel?.toggle(),
     reload: async () => {
       await host.deactivateAll();
       await host.activateAll();

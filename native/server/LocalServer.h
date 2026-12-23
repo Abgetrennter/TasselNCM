@@ -16,6 +16,8 @@ class ConfigStore;
 class RollingLogger;
 class ProbeTracker;
 class ModuleScanner;
+class MediaRegistry;
+class WindowManager;
 
 struct ServerMeta {
     std::string version;
@@ -30,7 +32,9 @@ public:
         ConfigStore& configStore,
         RollingLogger& logger,
         ProbeTracker& probeTracker,
-        ModuleScanner& moduleScanner);
+        ModuleScanner& moduleScanner,
+        MediaRegistry& mediaRegistry,
+        WindowManager& windowManager);
     ~LocalServer();
 
     LocalServer(const LocalServer&) = delete;
@@ -52,6 +56,8 @@ private:
     RollingLogger& logger_;
     ProbeTracker& probeTracker_;
     ModuleScanner& moduleScanner_;
+    MediaRegistry& mediaRegistry_;
+    WindowManager& windowManager_;
 
     std::string token_;
     std::atomic<int> port_{0};

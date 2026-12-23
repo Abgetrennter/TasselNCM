@@ -111,6 +111,15 @@ void CEF_CALLBACK hookOnLoadStart(
     cef_transition_type_t transitionType) {
     if (frame && frame->is_main && frame->is_valid && frame->get_url &&
         frame->is_main(frame) && frame->is_valid(frame)) {
+        if (browser && browser->get_host && g_callbacks.onWindowDiscovered) {
+            if (cef_browser_host_t* host = browser->get_host(browser)) {
+                if (host->get_window_handle) {
+                    if (HWND hwnd = host->get_window_handle(host)) {
+                        g_callbacks.onWindowDiscovered(hwnd);
+                    }
+                }
+            }
+        }
         const std::wstring urlW = takeCefUserFreeString(frame->get_url(frame));
         const std::string url = utf8::fromWide(urlW);
         if (g_callbacks.onMainFrameLoadStart) {

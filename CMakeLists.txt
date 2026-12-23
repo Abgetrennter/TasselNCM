@@ -21,6 +21,8 @@ add_library(tassel_core STATIC
     native/server/MediaRegistry.cpp
     native/server/ModuleScanner.cpp
     native/server/LocalServer.cpp
+    native/win32/WindowManager.cpp
+    native/win32/FileDialog.cpp
 )
 
 target_include_directories(tassel_core PUBLIC
@@ -46,6 +48,9 @@ target_link_libraries(tassel_core PUBLIC
     bcrypt
     shell32
     ole32
+    dwmapi
+    comdlg32
+    user32
 )
 
 add_library(msimg32 SHARED

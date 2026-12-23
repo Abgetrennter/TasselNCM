@@ -1,7 +1,13 @@
 import type {
+  CornerMode,
+  CornerResult,
   DisposeFn,
   ExternalModuleManifest,
+  FileDialogOptions,
+  FileDialogResult,
   NcmApi,
+  RegisteredMediaResult,
+  RegisteredModuleSnapshot,
   TasselContext,
   TasselLogApi,
   TasselModule,
@@ -14,6 +20,9 @@ export interface ModuleHostBridge {
     moduleId: string,
     config: Record<string, unknown>,
   ): Promise<void>;
+  setWindowCorner?(mode: CornerMode): Promise<CornerResult>;
+  openFileDialog?(options?: FileDialogOptions): Promise<FileDialogResult>;
+  registerMedia?(localPath: string): Promise<RegisteredMediaResult>;
   listExternalModules(): Promise<ExternalModuleManifest[]>;
   sendLog(
     level: "INFO" | "WARN" | "ERROR",
@@ -125,7 +134,8 @@ export class ModuleHost {
   private readonly active = new Map<string, ActiveRecord>();
   private externalManifests: ExternalModuleManifest[] = [];
   private allConfigs: Record<string, Record<string, unknown>> = {};
-  private errors: Array<{ id: string; message: string }> = [];
+  private errors = new Map<string, string>();
+  private changeListeners = new Set<() => void>();
 
   constructor(options: ModuleHostOptions) {
     this.page = options.page;
@@ -144,6 +154,38 @@ export class ModuleHost {
     );
   }
 
+  onChange(listener: () => void): DisposeFn {
+    this.changeListeners.add(listener);
+    return () => {
+      this.changeListeners.delete(listener);
+    };
+  }
+
+  private emitChange(): void {
+    for (const listener of this.changeListeners) {
+      try {
+        listener();
+      } catch {
+        // Keep UI listeners isolated.
+      }
+    }
+  }
+
+  private getMergedConfig(
+    mod: TasselModule<Record<string, unknown>>,
+  ): Record<string, unknown> {
+    const saved = this.allConfigs[mod.id];
+    return {
+      ...mod.defaultConfig,
+      ...(saved && typeof saved === "object" ? saved : {}),
+    };
+  }
+
+  private isModuleEnabled(mod: TasselModule<Record<string, unknown>>): boolean {
+    const merged = this.getMergedConfig(mod);
+    return merged.enabled !== false;
+  }
+
   private makeLogger(moduleId: string): TasselLogApi {
     return {
       info: (msg) => void this.bridge.sendLog("INFO", `mod:${moduleId}`, msg),
@@ -153,7 +195,7 @@ export class ModuleHost {
   }
 
   async activateAll(): Promise<void> {
-    this.errors = [];
+    this.errors.clear();
     this.allConfigs = await this.bridge.getConfig();
     try {
       this.externalManifests = await this.bridge.listExternalModules();
@@ -165,8 +207,12 @@ export class ModuleHost {
       if (!mod.pages.includes(this.page)) {
         continue;
       }
+      if (!this.isModuleEnabled(mod)) {
+        continue;
+      }
       await this.activateModule(mod);
     }
+    this.emitChange();
   }
 
   private async activateModule(
@@ -176,11 +222,8 @@ export class ModuleHost {
       return;
     }
 
-    const saved = this.allConfigs[mod.id];
-    const mergedConfig: Record<string, unknown> = {
-      ...mod.defaultConfig,
-      ...(saved && typeof saved === "object" ? saved : {}),
-    };
+    this.errors.delete(mod.id);
+    const mergedConfig = this.getMergedConfig(mod);
 
     const record: ActiveRecord = {
       module: mod,
@@ -221,6 +264,28 @@ export class ModuleHost {
           return dispose;
         },
       },
+      window: {
+        setCorner: async (mode) => {
+          if (!this.bridge.setWindowCorner) {
+            return { ok: false, mode, appliedCount: 0 };
+          }
+          return this.bridge.setWindowCorner(mode);
+        },
+      },
+      media: {
+        pickFile: async (options) => {
+          if (!this.bridge.openFileDialog) {
+            return { cancelled: true, path: "" };
+          }
+          return this.bridge.openFileDialog(options);
+        },
+        register: async (localPath) => {
+          if (!this.bridge.registerMedia) {
+            throw new Error("Media registry bridge is unavailable");
+          }
+          return this.bridge.registerMedia(localPath);
+        },
+      },
     };
 
     try {
@@ -229,7 +294,7 @@ export class ModuleHost {
     } catch (err) {
       this.runDisposers(record);
       const message = err instanceof Error ? err.message : String(err);
-      this.errors.push({ id: mod.id, message });
+      this.errors.set(mod.id, message);
       await this.bridge.sendLog(
         "ERROR",
         `mod:${mod.id}`,
@@ -274,23 +339,47 @@ export class ModuleHost {
     for (const id of Array.from(this.active.keys())) {
       await this.deactivateModule(id);
     }
+    this.emitChange();
+  }
+
+  async setModuleEnabled(moduleId: string, enabled: boolean): Promise<void> {
+    const mod = this.registry.get(moduleId);
+    await this.setModuleConfig(moduleId, { enabled });
+    if (!mod || !mod.pages.includes(this.page)) {
+      this.emitChange();
+      return;
+    }
+    if (enabled) {
+      await this.activateModule(mod);
+    } else {
+      await this.deactivateModule(moduleId);
+    }
+    this.emitChange();
   }
 
   async setModuleConfig(
     moduleId: string,
     partial: Record<string, unknown>,
   ): Promise<void> {
+    const mod = this.registry.get(moduleId);
     const record = this.active.get(moduleId);
     const prev = record
       ? { ...record.config }
-      : { ...(this.allConfigs[moduleId] ?? {}) };
+      : mod
+        ? this.getMergedConfig(mod)
+        : { ...(this.allConfigs[moduleId] ?? {}) };
     const next = { ...prev, ...partial };
     await this.bridge.putModuleConfig(moduleId, next);
     this.allConfigs[moduleId] = next;
 
     if (record) {
       record.config = next;
-      record.module.onConfigChange?.(next, prev);
+      try {
+        record.module.onConfigChange?.(next, prev);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        this.errors.set(moduleId, message);
+      }
       for (const listener of record.configListeners) {
         try {
           listener(next, prev);
@@ -299,6 +388,24 @@ export class ModuleHost {
         }
       }
     }
+    this.emitChange();
+  }
+
+  listRegisteredModules(): RegisteredModuleSnapshot[] {
+    return Array.from(this.registry.values()).map((mod) => {
+      const config = this.getMergedConfig(mod);
+      return {
+        id: mod.id,
+        name: mod.name,
+        description: mod.description,
+        pages: [...mod.pages],
+        enabled: config.enabled !== false,
+        active: this.active.has(mod.id),
+        error: this.errors.get(mod.id),
+        config,
+        configSchema: mod.configSchema ? [...mod.configSchema] : [],
+      };
+    });
   }
 
   summary() {
@@ -306,7 +413,10 @@ export class ModuleHost {
       builtin: Array.from(this.registry.keys()),
       external: [...this.externalManifests],
       active: Array.from(this.active.keys()),
-      errors: [...this.errors],
+      errors: Array.from(this.errors.entries()).map(([id, message]) => ({
+        id,
+        message,
+      })),
     };
   }
 }

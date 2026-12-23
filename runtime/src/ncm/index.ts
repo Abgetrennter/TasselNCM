@@ -1,4 +1,17 @@
-import type { DisposeFn, NcmApi, NcmStoreInspection, ReduxStore } from "../types";
+import type {
+  DisposeFn,
+  NcmApi,
+  NcmPlaybackState,
+  NcmStoreInspection,
+  ReduxStore,
+} from "../types";
+
+const PLAYBACK_STATE_BY_CODE: Record<number, NcmPlaybackState> = {
+  [-1]: "End",
+  0: "Stop",
+  1: "Pause",
+  2: "Playing",
+};
 
 interface FiberNode {
   memoizedProps?: {
@@ -160,11 +173,28 @@ export function createNcmApi(
         : null;
     },
 
-    getPlayingState(): string | null {
+    getPlayingStateCode(): number | null {
       const playing = this.getPlayingSong();
-      return typeof playing?.playingState === "string"
+      return typeof playing?.playingState === "number"
         ? playing.playingState
         : null;
+    },
+
+    getPlayingState(): NcmPlaybackState | null {
+      const playing = this.getPlayingSong();
+      const raw = playing?.playingState;
+      if (typeof raw === "number") {
+        return PLAYBACK_STATE_BY_CODE[raw] ?? null;
+      }
+      if (
+        raw === "End" ||
+        raw === "Stop" ||
+        raw === "Pause" ||
+        raw === "Playing"
+      ) {
+        return raw;
+      }
+      return null;
     },
 
     getPlayingList(): Record<string, unknown> | null {

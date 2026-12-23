@@ -1,5 +1,9 @@
 export type TasselPageKind = "main" | "subapp";
 
+export type CornerMode = "default" | "none" | "round" | "roundSmall";
+
+export type NcmPlaybackState = "End" | "Stop" | "Pause" | "Playing";
+
 export type DisposeFn = () => void;
 
 export interface TasselBootstrap {
@@ -36,6 +40,78 @@ export interface ExternalModuleManifest {
   isDev: boolean;
 }
 
+export interface FileDialogFilter {
+  name: string;
+  pattern: string;
+}
+
+export interface FileDialogOptions {
+  title?: string;
+  filters?: FileDialogFilter[];
+}
+
+export interface FileDialogResult {
+  cancelled: boolean;
+  path: string;
+}
+
+export interface RegisteredMediaResult {
+  id: string;
+  url: string;
+}
+
+export interface CornerResult {
+  ok: boolean;
+  mode: CornerMode;
+  appliedCount: number;
+}
+
+export type ConfigFieldSchema =
+  | {
+      key: string;
+      label: string;
+      type: "boolean";
+      description?: string;
+    }
+  | {
+      key: string;
+      label: string;
+      type: "string";
+      placeholder?: string;
+      description?: string;
+    }
+  | {
+      key: string;
+      label: string;
+      type: "color";
+      description?: string;
+    }
+  | {
+      key: string;
+      label: string;
+      type: "number";
+      min: number;
+      max: number;
+      step?: number;
+      unit?: string;
+      description?: string;
+    }
+  | {
+      key: string;
+      label: string;
+      type: "select";
+      options: Array<{ label: string; value: string }>;
+      description?: string;
+    }
+  | {
+      key: string;
+      label: string;
+      type: "file";
+      filters?: FileDialogFilter[];
+      dialogTitle?: string;
+      description?: string;
+    };
+
 export interface TasselLogApi {
   info(message: string): void;
   warn(message: string): void;
@@ -61,6 +137,15 @@ export interface TasselDomScope {
   ): DisposeFn;
 }
 
+export interface TasselWindowScope {
+  setCorner(mode: CornerMode): Promise<CornerResult>;
+}
+
+export interface TasselMediaScope {
+  pickFile(options?: FileDialogOptions): Promise<FileDialogResult>;
+  register(localPath: string): Promise<RegisteredMediaResult>;
+}
+
 export interface TasselContext<
   TConfig extends Record<string, unknown> = Record<string, unknown>,
 > {
@@ -68,6 +153,8 @@ export interface TasselContext<
   config: TasselConfigScope<TConfig>;
   style: TasselStyleScope;
   dom: TasselDomScope;
+  window: TasselWindowScope;
+  media: TasselMediaScope;
   ncm: NcmApi;
   log: TasselLogApi;
 }
@@ -80,9 +167,22 @@ export interface TasselModule<
   description: string;
   pages: TasselPageKind[];
   defaultConfig: TConfig;
+  configSchema?: ConfigFieldSchema[];
   activate(ctx: TasselContext<TConfig>): void | Promise<void>;
   deactivate?(): void | Promise<void>;
   onConfigChange?(next: TConfig, prev: TConfig): void;
+}
+
+export interface RegisteredModuleSnapshot {
+  id: string;
+  name: string;
+  description: string;
+  pages: TasselPageKind[];
+  enabled: boolean;
+  active: boolean;
+  error?: string;
+  config: Record<string, unknown>;
+  configSchema: ConfigFieldSchema[];
 }
 
 export interface ReduxStore {
@@ -104,7 +204,8 @@ export interface NcmApi {
   waitForReady(timeoutMs?: number): Promise<boolean>;
   getState(): Record<string, unknown> | null;
   getPlayingSong(): Record<string, unknown> | null;
-  getPlayingState(): string | null;
+  getPlayingState(): NcmPlaybackState | null;
+  getPlayingStateCode(): number | null;
   getPlayingList(): Record<string, unknown> | null;
   getLyricState(): Record<string, unknown> | null;
   getResourceName(): string | null;
@@ -127,12 +228,16 @@ export interface TasselGlobalApi {
     moduleId: string,
     partial: Record<string, unknown>,
   ): Promise<void>;
+  setModuleEnabled(moduleId: string, enabled: boolean): Promise<void>;
   listModules(): Promise<{
     builtin: string[];
     external: ExternalModuleManifest[];
     active: string[];
     errors: Array<{ id: string; message: string }>;
   }>;
+  openSettings(): void;
+  closeSettings(): void;
+  toggleSettings(): void;
   reload(): Promise<void>;
 }
 

@@ -1,5 +1,10 @@
 import type {
+  CornerMode,
+  CornerResult,
   ExternalModuleManifest,
+  FileDialogOptions,
+  FileDialogResult,
+  RegisteredMediaResult,
   TasselBootstrap,
   TasselMeta,
 } from "./types";
@@ -45,6 +50,27 @@ export class TasselBridge {
     await this.request(`/api/config/${encodeURIComponent(moduleId)}`, {
       method: "PUT",
       body: JSON.stringify(config),
+    });
+  }
+
+  setWindowCorner(mode: CornerMode): Promise<CornerResult> {
+    return this.request<CornerResult>("/api/window/corner", {
+      method: "POST",
+      body: JSON.stringify({ mode }),
+    });
+  }
+
+  openFileDialog(options: FileDialogOptions = {}): Promise<FileDialogResult> {
+    return this.request<FileDialogResult>("/api/dialog/open-file", {
+      method: "POST",
+      body: JSON.stringify(options),
+    });
+  }
+
+  registerMedia(localPath: string): Promise<RegisteredMediaResult> {
+    return this.request<RegisteredMediaResult>("/api/media/register", {
+      method: "POST",
+      body: JSON.stringify({ path: localPath }),
     });
   }
 

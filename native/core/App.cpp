@@ -8,6 +8,7 @@
 #include "server/LocalServer.h"
 #include "server/MediaRegistry.h"
 #include "server/ModuleScanner.h"
+#include "win32/WindowManager.h"
 
 #include <vector>
 #include <nlohmann/json.hpp>
@@ -69,6 +70,11 @@ void App::installEarlyHooks() {
     cef::HookCallbacks callbacks;
     callbacks.onBeforeCefInitialize = [this]() { initializeRuntime(); };
     callbacks.resolveRemoteDebugPort = [this]() { return resolveRemoteDebugPort(); };
+    callbacks.onWindowDiscovered = [this](void* hwnd) {
+        if (windowManager_) {
+            windowManager_->registerWindow(reinterpret_cast<HWND>(hwnd));
+        }
+    };
     callbacks.onMainFrameLoadStart = [this](_cef_browser_t* browser, _cef_frame_t* frame, const std::string& url) {
         onMainFrameLoadStart(browser, frame, url);
     };
@@ -100,6 +106,7 @@ void App::initializeRuntime() {
 
         mediaRegistry_ = std::make_unique<MediaRegistry>();
         moduleScanner_ = std::make_unique<ModuleScanner>(dataDir_ / L"modules");
+        windowManager_ = std::make_unique<WindowManager>();
 
         std::vector<std::filesystem::path> devDirs;
         const auto tasselCfg = configStore_->getModule("_tassel");
@@ -118,7 +125,8 @@ void App::initializeRuntime() {
             dataDir_
         };
         localServer_ = std::make_unique<LocalServer>(
-            std::move(meta), *configStore_, *logger_, probeTracker_, *moduleScanner_);
+            std::move(meta), *configStore_, *logger_, probeTracker_, *moduleScanner_,
+            *mediaRegistry_, *windowManager_);
 
         if (!localServer_->start()) {
             logger_->error("core", "Failed to start local HTTP server");
