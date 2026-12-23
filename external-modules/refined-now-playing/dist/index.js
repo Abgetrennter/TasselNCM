@@ -426,6 +426,25 @@ var __tasselModuleExport = (() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.meta-link {
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: rgba(255, 255, 255, 0.72);
+  cursor: pointer;
+  transition: color 140ms ease;
+}
+.meta-link:hover {
+  color: #ffffff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.meta-sep {
+  color: rgba(255, 255, 255, 0.45);
+}
 
 /* Progress bar */
 .progress-block {
@@ -1676,18 +1695,79 @@ var __tasselModuleExport = (() => {
       this.playBtn.innerHTML = icon;
       this.compactPlayBtn.innerHTML = icon;
     }
+    makeMetaLink(label, route) {
+      const btn = document.createElement("button");
+      btn.className = "meta-link";
+      btn.type = "button";
+      btn.textContent = label;
+      btn.title = label;
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (this.ctx.ncm.navigate(route)) {
+          this.close();
+        }
+      });
+      return btn;
+    }
+    renderSubMeta(target, artists, albumName, albumId, includeAlbum) {
+      const nodes = [];
+      if (Array.isArray(artists)) {
+        const valid = artists.filter(
+          (a) => Boolean(a && typeof a === "object" && typeof a.name === "string")
+        );
+        valid.forEach((artist, idx) => {
+          if (idx > 0) {
+            const sep = document.createElement("span");
+            sep.className = "meta-sep";
+            sep.textContent = " / ";
+            nodes.push(sep);
+          }
+          const rawId = artist.id !== void 0 && artist.id !== null ? String(artist.id).trim() : "";
+          if (rawId && rawId !== "0") {
+            nodes.push(this.makeMetaLink(artist.name, `/userDetail/artist/${rawId}`));
+          } else {
+            const span = document.createElement("span");
+            span.textContent = artist.name;
+            nodes.push(span);
+          }
+        });
+      }
+      if (includeAlbum && albumName) {
+        if (nodes.length > 0) {
+          const sep = document.createElement("span");
+          sep.className = "meta-sep";
+          sep.textContent = " \xB7 ";
+          nodes.push(sep);
+        }
+        if (albumId && albumId !== "0") {
+          nodes.push(this.makeMetaLink(albumName, `/album/${albumId}`));
+        } else {
+          const span = document.createElement("span");
+          span.textContent = albumName;
+          nodes.push(span);
+        }
+      }
+      target.replaceChildren(...nodes);
+    }
     syncTrackMeta() {
       const playing = this.ctx.ncm.getPlayingSong();
       this.currentTrackId = String(playing?.resourceTrackId ?? "");
       const title = this.ctx.ncm.getResourceName() || "\u672A\u5728\u64AD\u653E";
-      const artists = formatArtists(this.ctx.ncm.getResourceArtists());
+      const artists = this.ctx.ncm.getResourceArtists();
       const albumObj = playing?.curTrack?.album;
       const albumName = typeof albumObj?.name === "string" ? albumObj.name : "";
-      const sub = [artists, albumName].filter(Boolean).join(" \xB7 ");
+      const albumIdRaw = albumObj?.id ?? playing?.resourceAlbumId;
+      const albumId = albumIdRaw !== void 0 && albumIdRaw !== null ? String(albumIdRaw).trim() : "";
       this.titleEl.textContent = title;
-      this.subEl.textContent = sub;
+      this.renderSubMeta(this.subEl, artists, albumName, albumId, true);
       this.compactTitleEl.textContent = title;
-      this.compactSubEl.textContent = artists || albumName;
+      this.renderSubMeta(
+        this.compactSubEl,
+        artists,
+        albumName,
+        albumId,
+        !formatArtists(artists)
+      );
       const rawDur = playing?.resourceDuration;
       this.durationSeconds = typeof rawDur === "number" && rawDur > 0 ? rawDur : 0;
       this.seekSlider.max = String(this.durationSeconds > 0 ? this.durationSeconds : 100);

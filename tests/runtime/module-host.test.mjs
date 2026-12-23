@@ -65,6 +65,8 @@ function createMockNcm() {
     getLyricState: () => null,
     getResourceName: () => null,
     getResourceArtists: () => null,
+    getHostPlaylists: () => ({ created: [], collected: [] }),
+    navigate: () => false,
     dispatch: () => undefined,
     requestLyricsRefresh: () => {},
     onPlayProgress: () => () => {},
@@ -273,6 +275,42 @@ test("maps numeric playingState enum values from NCM 3.1.33", () => {
   assert.equal(ncm.getPlayingState(), "Pause");
   code = 2;
   assert.equal(ncm.getPlayingState(), "Playing");
+});
+
+test("ncm api normalizes host playlists and navigates via router history", () => {
+  const pushed = [];
+  const mockStore = {
+    getState: () => ({
+      "async:hostResource": {
+        createPlaylist: [
+          { id: 101, name: "My Likes", coverImgUrl: "https://x/1.jpg", playCount: 42, trackCount: 10, specialType: 5 },
+          { id: "", name: "Invalid" },
+        ],
+        favPlaylist: [
+          { id: "202", name: "Fav List", picUrl: "https://x/2.jpg", playCount: 50000, trackCount: 30 },
+        ],
+      },
+    }),
+    dispatch: (a) => a,
+    subscribe: () => () => {},
+  };
+  const mockHistory = {
+    location: { pathname: "/" },
+    push(p) {
+      pushed.push(p);
+    },
+  };
+  const ncm = createNcmApi(() => mockStore, () => mockHistory);
+  const lists = ncm.getHostPlaylists();
+  assert.equal(lists.created.length, 1);
+  assert.equal(lists.created[0].id, "101");
+  assert.equal(lists.created[0].specialType, 5);
+  assert.equal(lists.collected.length, 1);
+  assert.equal(lists.collected[0].coverImgUrl, "https://x/2.jpg");
+
+  assert.equal(ncm.navigate("/userDetail/artist/999"), true);
+  assert.equal(ncm.navigate(""), false);
+  assert.deepEqual(pushed, ["/userDetail/artist/999"]);
 });
 
 test("respects enabled flag and toggles modules dynamically", async () => {

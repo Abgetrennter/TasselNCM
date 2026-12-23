@@ -2,9 +2,15 @@ import type {
   DisposeFn,
   NcmApi,
   NcmPlaybackState,
+  NcmPlaylistSummary,
   NcmStoreInspection,
   ReduxStore,
 } from "../types";
+
+interface RouterHistoryLike {
+  push(pathname: string): void;
+  location?: { pathname?: string };
+}
 
 const PLAYBACK_STATE_BY_CODE: Record<number, NcmPlaybackState> = {
   [-1]: "End",
@@ -16,13 +22,107 @@ const PLAYBACK_STATE_BY_CODE: Record<number, NcmPlaybackState> = {
 interface FiberNode {
   memoizedProps?: {
     store?: unknown;
-    value?: { store?: unknown };
+    history?: unknown;
+    value?: { store?: unknown; history?: unknown };
   };
   stateNode?: {
     store?: unknown;
+    history?: unknown;
   };
   child?: FiberNode | null;
   sibling?: FiberNode | null;
+}
+
+function isRouterHistory(candidate: unknown): candidate is RouterHistoryLike {
+  if (!candidate || typeof candidate !== "object") {
+    return false;
+  }
+  const obj = candidate as Record<string, unknown>;
+  return (
+    typeof obj.push === "function" &&
+    Boolean(obj.location) &&
+    typeof obj.location === "object"
+  );
+}
+
+function findHistoryFromFiber(root: FiberNode, maxNodes = 500): RouterHistoryLike | null {
+  const queue: FiberNode[] = [root];
+  for (let i = 0; i < queue.length && i < maxNodes; i += 1) {
+    const node = queue[i];
+    const candidates = [
+      node.memoizedProps?.history,
+      node.memoizedProps?.value?.history,
+      node.stateNode?.history,
+    ];
+    for (const candidate of candidates) {
+      if (isRouterHistory(candidate)) {
+        return candidate;
+      }
+    }
+    if (node.child) {
+      queue.push(node.child);
+    }
+    if (node.sibling) {
+      queue.push(node.sibling);
+    }
+  }
+  return null;
+}
+
+function discoverRouterHistory(): RouterHistoryLike | null {
+  if (typeof document === "undefined" || !document.body) {
+    return null;
+  }
+  const roots: Element[] = [];
+  for (const id of ["root", "app", "main"]) {
+    const el = document.getElementById(id);
+    if (el) {
+      roots.push(el);
+    }
+  }
+  for (const child of Array.from(document.body.children)) {
+    if (!roots.includes(child)) {
+      roots.push(child);
+    }
+  }
+  for (const el of roots) {
+    const rootFiber = getRootFiber(el);
+    if (!rootFiber) continue;
+    const history = findHistoryFromFiber(rootFiber);
+    if (history) {
+      return history;
+    }
+  }
+  return null;
+}
+
+function normalizePlaylistArray(raw: unknown): NcmPlaylistSummary[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const out: NcmPlaylistSummary[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const id = rec.id !== undefined && rec.id !== null ? String(rec.id).trim() : "";
+    const name = typeof rec.name === "string" ? rec.name.trim() : "";
+    if (!id || !name) continue;
+    const coverImgUrl =
+      typeof rec.coverImgUrl === "string"
+        ? rec.coverImgUrl
+        : typeof rec.picUrl === "string"
+          ? rec.picUrl
+          : "";
+    const playCount = typeof rec.playCount === "number" && Number.isFinite(rec.playCount)
+      ? rec.playCount
+      : 0;
+    const trackCount = typeof rec.trackCount === "number" && Number.isFinite(rec.trackCount)
+      ? rec.trackCount
+      : 0;
+    const specialType = typeof rec.specialType === "number" ? rec.specialType : undefined;
+    out.push({ id, name, coverImgUrl, playCount, trackCount, specialType });
+  }
+  return out;
 }
 
 function isReduxStore(candidate: unknown): candidate is ReduxStore {
@@ -119,8 +219,10 @@ function discoverReduxStore(): ReduxStore | null {
 
 export function createNcmApi(
   storeResolver: () => ReduxStore | null = discoverReduxStore,
+  historyResolver: () => RouterHistoryLike | null = discoverRouterHistory,
 ): NcmApi {
   let cachedStore: ReduxStore | null = null;
+  let cachedHistory: RouterHistoryLike | null = null;
   const playProgressListeners = new Set<(seconds: number) => void>();
   let progressChannelAttached = false;
   let progressAttachTimer: ReturnType<typeof setInterval> | null = null;
@@ -299,6 +401,41 @@ export function createNcmApi(
       return Array.isArray(playing?.resourceArtists)
         ? playing.resourceArtists
         : null;
+    },
+
+    getHostPlaylists(): {
+      created: NcmPlaylistSummary[];
+      collected: NcmPlaylistSummary[];
+    } {
+      const state = this.getState();
+      const hr = state?.["async:hostResource"];
+      if (!hr || typeof hr !== "object") {
+        return { created: [], collected: [] };
+      }
+      const rec = hr as Record<string, unknown>;
+      return {
+        created: normalizePlaylistArray(rec.createPlaylist),
+        collected: normalizePlaylistArray(rec.favPlaylist),
+      };
+    },
+
+    navigate(pathname: string): boolean {
+      const target = String(pathname ?? "").trim();
+      if (!target) {
+        return false;
+      }
+      try {
+        if (!cachedHistory) {
+          cachedHistory = historyResolver();
+        }
+        if (!cachedHistory) {
+          return false;
+        }
+        cachedHistory.push(target);
+        return true;
+      } catch {
+        return false;
+      }
     },
 
     dispatch(action: unknown): unknown {

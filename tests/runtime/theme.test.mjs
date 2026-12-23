@@ -133,6 +133,8 @@ test("ModuleHost loads external modules and hot-reloads updated code with style 
     getLyricState: () => null,
     getResourceName: () => null,
     getResourceArtists: () => null,
+    getHostPlaylists: () => ({ created: [], collected: [] }),
+    navigate: () => false,
     dispatch: () => undefined,
     requestLyricsRefresh: () => {},
     onPlayProgress: () => () => {},

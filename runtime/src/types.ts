@@ -297,6 +297,15 @@ export interface NcmStoreInspection {
   lyricKeys: string[];
 }
 
+export interface NcmPlaylistSummary {
+  id: string;
+  name: string;
+  coverImgUrl: string;
+  playCount: number;
+  trackCount: number;
+  specialType?: number;
+}
+
 export interface NcmApi {
   isReady(): boolean;
   waitForReady(timeoutMs?: number): Promise<boolean>;
@@ -308,6 +317,11 @@ export interface NcmApi {
   getLyricState(): Record<string, unknown> | null;
   getResourceName(): string | null;
   getResourceArtists(): unknown[] | null;
+  getHostPlaylists(): {
+    created: NcmPlaylistSummary[];
+    collected: NcmPlaylistSummary[];
+  };
+  navigate(pathname: string): boolean;
   dispatch(action: unknown): unknown;
   requestLyricsRefresh(): void;
   onPlayProgress(callback: (seconds: number) => void): DisposeFn;
