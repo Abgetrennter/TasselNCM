@@ -1,0 +1,7 @@
+{
+  "id": "refined-now-playing",
+  "name": "沉浸播放页 (Refined Now Playing)",
+  "version": "0.1.0",
+  "entry": "dist/index.js",
+  "pages": ["main"]
+}

@@ -101,21 +101,54 @@ html[data-tassel-md3="on"] {
   --colorFunction12: var(--tassel-md3-primary) !important;
 }
 ${surfaceBlock}
-/* MD3 rounded sidebar nav pills */
+/* MD3 rounded sidebar nav pills (keep crisp contrast on selected item) */
 html[data-tassel-md3="on"] #page_pc_main_nav [class*="item"],
 html[data-tassel-md3="on"] #page_pc_main_tab li,
 html[data-tassel-md3="on"] #page_pc_main_tab a {
   border-radius: 999px !important;
   transition: background-color 180ms ease, color 180ms ease;
 }
-
-/* Primary action buttons adopt MD3 contrast */
-html[data-tassel-md3="on"] .cmd-button-surfacePri,
-html[data-tassel-md3="on"] .cmd-button-surface-pri {
-  background-color: var(--tassel-md3-primary) !important;
+html[data-tassel-md3="on"] #page_pc_main_tab li[class*="active"],
+html[data-tassel-md3="on"] #page_pc_main_tab li[class*="selected"],
+html[data-tassel-md3="on"] #page_pc_main_tab a[class*="active"],
+html[data-tassel-md3="on"] #page_pc_main_tab [class*="selected"] {
+  background: var(--tassel-md3-primary-container) !important;
+  color: var(--tassel-md3-on-primary-container) !important;
+}
+html[data-tassel-md3="on"] #page_pc_main_tab li[class*="active"] *,
+html[data-tassel-md3="on"] #page_pc_main_tab li[class*="selected"] *,
+html[data-tassel-md3="on"] #page_pc_main_tab a[class*="active"] *,
+html[data-tassel-md3="on"] #page_pc_main_tab [class*="selected"] * {
+  background: transparent !important;
+  color: var(--tassel-md3-on-primary-container) !important;
+}
+html[data-tassel-md3="on"] #page_pc_main_tab [class*="selected"] svg {
+  fill: var(--tassel-md3-on-primary-container) !important;
+}
+/* Give the main bottom play/pause circle crisp MD3 contrast */
+html[data-tassel-md3="on"] [class*="PlayBar_"] .cmd-button-circle,
+html[data-tassel-md3="on"] [class*="playBar_"] .cmd-button-circle,
+html[data-tassel-md3="on"] [class*="BottomBar_"] .cmd-button-circle {
   color: var(--tassel-md3-on-primary) !important;
+}
+
+/* Keep icon-only surface buttons clean; only tint non-icon primary CTA buttons */
+html[data-tassel-md3="on"] .cmd-button-surfacePri:not(.cmd-button-with-icon-only),
+html[data-tassel-md3="on"] .cmd-button-surface-pri:not(.cmd-button-with-icon-only) {
+  background-color: var(--tassel-md3-primary-container) !important;
+  color: var(--tassel-md3-on-primary-container) !important;
   border-radius: 999px !important;
   transition: background-color 180ms ease, transform 120ms ease;
+}
+html[data-tassel-md3="on"] .cmd-button-surfacePri.cmd-button-with-icon-only,
+html[data-tassel-md3="on"] .cmd-button-surface-pri.cmd-button-with-icon-only {
+  background-color: transparent !important;
+  color: var(--tassel-md3-on-surface) !important;
+}
+html[data-tassel-md3="on"] .cmd-button-surfacePri.cmd-button-with-icon-only:hover,
+html[data-tassel-md3="on"] .cmd-button-surface-pri.cmd-button-with-icon-only:hover {
+  background-color: rgba(var(--tassel-md3-primary-rgb), 0.14) !important;
+  color: var(--tassel-md3-primary) !important;
 }
 
 /* Soft tinted bottom player bar */
