@@ -16,7 +16,7 @@
 | `action-enhancement` | 快捷操作增强（粘贴链接搜索、右键复制 ID、声音图标滚轮调音量） |
 | `list-scroll-fix` | 歌单列表滚动修复 |
 | `secondary-windows` | 次级窗口（`subapp.html`）样式与圆角适配 |
-| `taskbar-lyrics-bridge` | 复用网易云 LRC/YRC 逐字歌词与进度，推送至 `TasselLyrics`（`127.0.0.1:27232`） |
+| `taskbar-lyrics-bridge` | 复用网易云 LRC/YRC 逐字歌词与进度，推送至 [TasselLyrics](https://github.com/Abgetrennter/TasselLyrics)（`127.0.0.1:27232`） |
 
 ### 2 个外部热加载模块（零 MUI / Emotion，秒级热重载）
 
@@ -70,9 +70,21 @@
 
 本项目以 **GNU GPL-3.0** 许可证发布，详见 [LICENSE](LICENSE)。
 
-### 致谢与第三方依赖
+### 致谢与参考项目
 
-设计灵感参考了 **BetterNCM**（MicroBlock 社区生态）、[RefinedNowPlaying](https://github.com/solstice23/refined-now-playing-netease)、[MaterialYouTheme](https://github.com/solstice23/material-you-theme-netease) 等社区项目。
+本项目的设计思路与功能规划参考了以下社区项目（均为独立重写实现）：
+
+- **BetterNCM**（现已演进为 [std-microblock/chromatic](https://github.com/std-microblock/chromatic)）
+- **TinyNCM**：[BetterNCM/TinyNCM](https://github.com/BetterNCM/TinyNCM)
+- **BGEnhanced**：[BetterNCM/BGEnhanced](https://github.com/BetterNCM/BGEnhanced)
+- **ActionEnhancement**：[BetterNCM/ActionEnhancement](https://github.com/BetterNCM/ActionEnhancement)
+- **RoundCornerNCM**：[BetterNCM/RoundCornerNCM](https://github.com/BetterNCM/RoundCornerNCM)
+- **ListScrollFix**：[BetterNCM/list-scroll-fix](https://github.com/BetterNCM/list-scroll-fix)
+- **RevisedSecondaryWindows**：[Lukoning/RevisedSecondaryWindows](https://github.com/Lukoning/RevisedSecondaryWindows)
+- **LibLyric**：[Steve-xmh/LibLyric](https://github.com/Steve-xmh/LibLyric)
+- **Taskbar-Lyrics**：[mo-jinran/Taskbar-Lyrics](https://github.com/mo-jinran/Taskbar-Lyrics)
+- **MaterialYouTheme**：[solstice23/material-you-theme-netease](https://github.com/solstice23/material-you-theme-netease)
+- **RefinedNowPlaying**：[solstice23/refined-now-playing-netease](https://github.com/solstice23/refined-now-playing-netease)
 
 使用的主要开源组件及其许可证：
 
