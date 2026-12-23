@@ -18,6 +18,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "TypeScript typecheck failed" }
     npm run build
     if ($LASTEXITCODE -ne 0) { throw "esbuild bundle failed" }
+    node scripts/build-external-modules.mjs
+    if ($LASTEXITCODE -ne 0) { throw "external modules build failed" }
 } finally {
     Pop-Location
 }

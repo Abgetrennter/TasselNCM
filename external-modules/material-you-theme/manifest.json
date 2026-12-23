@@ -1,0 +1,7 @@
+{
+  "id": "material-you-theme",
+  "name": "Material You 动态主题",
+  "version": "0.1.0",
+  "entry": "dist/index.js",
+  "pages": ["main"]
+}

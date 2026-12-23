@@ -18,6 +18,9 @@ let lastRegisteredPath = "";
 let lastRegisteredUrl = "";
 
 function clearLayer(): void {
+  if (typeof document !== "undefined" && document.documentElement) {
+    document.documentElement.removeAttribute("data-tassel-bg");
+  }
   if (layerEl) {
     layerEl.remove();
     layerEl = null;
@@ -121,6 +124,7 @@ async function renderBackground(
     styleDispose();
   }
   styleDispose = ctx.style.inject(css);
+  document.documentElement.setAttribute("data-tassel-bg", "on");
 }
 
 export const bgEnhancedModule: TasselModule<BgEnhancedConfig> = {

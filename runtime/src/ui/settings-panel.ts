@@ -75,9 +75,19 @@ header {
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(236, 65, 65, 0.2);
-  color: #ff8e8e;
-  border: 1px solid rgba(236, 65, 65, 0.35);
+  background: rgba(var(--tassel-md3-primary-rgb, 236, 65, 65), 0.2);
+  color: var(--tassel-md3-primary, #ff8e8e);
+  border: 1px solid rgba(var(--tassel-md3-primary-rgb, 236, 65, 65), 0.35);
+}
+.ext-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(var(--tassel-md3-primary-rgb, 99, 102, 241), 0.2);
+  color: var(--tassel-md3-primary, #c7d2fe);
+  border: 1px solid rgba(var(--tassel-md3-primary-rgb, 99, 102, 241), 0.35);
+  flex-shrink: 0;
 }
 .brand-sub {
   font-size: 12px;
@@ -353,9 +363,26 @@ export class SettingsPanel {
 
     const reloadBtn = document.createElement("button");
     reloadBtn.className = "btn";
-    reloadBtn.textContent = "重载";
+    reloadBtn.textContent = "热重载";
+    reloadBtn.title = "重新扫描并热加载外部模块";
     reloadBtn.addEventListener("click", () => {
-      void this.host.deactivateAll().then(() => this.host.activateAll());
+      reloadBtn.textContent = "重载中...";
+      reloadBtn.disabled = true;
+      void this.host.reloadExternalModules()
+        .then(() => {
+          reloadBtn.textContent = "已重载";
+          setTimeout(() => {
+            reloadBtn.textContent = "热重载";
+            reloadBtn.disabled = false;
+          }, 900);
+        })
+        .catch(() => {
+          reloadBtn.textContent = "失败";
+          setTimeout(() => {
+            reloadBtn.textContent = "热重载";
+            reloadBtn.disabled = false;
+          }, 1200);
+        });
     });
 
     const closeBtn = document.createElement("button");
@@ -437,6 +464,12 @@ export class SettingsPanel {
     const nameSpan = document.createElement("span");
     nameSpan.textContent = mod.name;
     title.append(dot, nameSpan);
+    if (mod.isExternal) {
+      const extBadge = document.createElement("span");
+      extBadge.className = "ext-badge";
+      extBadge.textContent = "外部";
+      title.append(extBadge);
+    }
 
     const desc = document.createElement("div");
     desc.className = "card-desc";

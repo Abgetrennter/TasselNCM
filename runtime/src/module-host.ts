@@ -10,8 +10,10 @@ import type {
   RegisteredModuleSnapshot,
   TasselContext,
   TasselLogApi,
+  TasselLyricsApi,
   TasselModule,
   TasselPageKind,
+  TasselThemeApi,
 } from "./types";
 
 export interface ModuleHostBridge {
@@ -24,6 +26,7 @@ export interface ModuleHostBridge {
   openFileDialog?(options?: FileDialogOptions): Promise<FileDialogResult>;
   registerMedia?(localPath: string): Promise<RegisteredMediaResult>;
   listExternalModules(): Promise<ExternalModuleManifest[]>;
+  fetchExternalModuleText?(moduleId: string, relPath: string): Promise<string>;
   sendLog(
     level: "INFO" | "WARN" | "ERROR",
     tag: string,
@@ -48,6 +51,8 @@ export interface ModuleHostOptions {
   page: TasselPageKind;
   bridge: ModuleHostBridge;
   ncm: NcmApi;
+  theme?: TasselThemeApi;
+  lyrics?: TasselLyricsApi;
   styleAdapter?: StyleAdapter;
   observerAdapter?: ObserverAdapter;
 }
@@ -127,10 +132,15 @@ export class ModuleHost {
   private readonly page: TasselPageKind;
   private readonly bridge: ModuleHostBridge;
   private readonly ncm: NcmApi;
+  private readonly theme: TasselThemeApi;
+  private readonly lyrics: TasselLyricsApi;
   private readonly styleAdapter: StyleAdapter;
   private readonly observerAdapter: ObserverAdapter;
 
   private readonly registry = new Map<string, TasselModule<Record<string, unknown>>>();
+  private readonly builtinIds = new Set<string>();
+  private readonly externalIds = new Set<string>();
+  private readonly externalStyles = new Map<string, string>();
   private readonly active = new Map<string, ActiveRecord>();
   private externalManifests: ExternalModuleManifest[] = [];
   private allConfigs: Record<string, Record<string, unknown>> = {};
@@ -141,6 +151,31 @@ export class ModuleHost {
     this.page = options.page;
     this.bridge = options.bridge;
     this.ncm = options.ncm;
+    this.theme = options.theme ?? ({
+      getPalette: () => {
+        throw new Error("Theme service unavailable");
+      },
+      setOptions: async () => {
+        throw new Error("Theme service unavailable");
+      },
+      refresh: async () => {
+        throw new Error("Theme service unavailable");
+      },
+      subscribe: () => () => {},
+    } as TasselThemeApi);
+    this.lyrics = options.lyrics ?? ({
+      parseLrc: () => [],
+      parseYrc: () => [],
+      mergeLyrics: () => [],
+      extractLyricsFromReduxState: () => [],
+      evaluateLyricProgress: () => ({
+        index: -1,
+        current: null,
+        next: null,
+        basicProgress: -1,
+      }),
+      fetchLyricsById: async () => [],
+    } as TasselLyricsApi);
     this.styleAdapter = options.styleAdapter ?? defaultStyleAdapter();
     this.observerAdapter = options.observerAdapter ?? defaultObserverAdapter();
   }
@@ -148,6 +183,8 @@ export class ModuleHost {
   register<TConfig extends Record<string, unknown>>(
     module: TasselModule<TConfig>,
   ): void {
+    this.builtinIds.add(module.id);
+    this.externalIds.delete(module.id);
     this.registry.set(
       module.id,
       module as unknown as TasselModule<Record<string, unknown>>,
@@ -194,17 +231,117 @@ export class ModuleHost {
     };
   }
 
-  async activateAll(): Promise<void> {
-    this.errors.clear();
-    this.allConfigs = await this.bridge.getConfig();
+  private async loadExternalModules(): Promise<void> {
+    if (!this.bridge.fetchExternalModuleText) {
+      this.externalManifests = [];
+      return;
+    }
     try {
       this.externalManifests = await this.bridge.listExternalModules();
     } catch {
       this.externalManifests = [];
+      return;
     }
+
+    for (const manifest of this.externalManifests) {
+      if (!manifest.pages.includes(this.page)) {
+        continue;
+      }
+      if (this.builtinIds.has(manifest.id)) {
+        await this.bridge.sendLog(
+          "WARN",
+          `ext:${manifest.id}`,
+          "Skipped external module because a built-in module uses the same id",
+        );
+        continue;
+      }
+      try {
+        const code = await this.bridge.fetchExternalModuleText(
+          manifest.id,
+          manifest.entry,
+        );
+        const factory = new Function("tassel", code) as (
+          api: unknown,
+        ) => unknown;
+        const globalApi =
+          typeof window !== "undefined" ? window.tassel : undefined;
+        const loaded = factory(globalApi) as
+          | TasselModule<Record<string, unknown>>
+          | undefined;
+        if (!loaded || typeof loaded !== "object" || typeof loaded.activate !== "function") {
+          throw new Error("Module entry must return a TasselModule object with activate()");
+        }
+        const normalized: TasselModule<Record<string, unknown>> = {
+          ...loaded,
+          id: manifest.id,
+          name: loaded.name || manifest.name,
+          pages: Array.isArray(loaded.pages) && loaded.pages.length > 0
+            ? loaded.pages
+            : manifest.pages,
+          defaultConfig: loaded.defaultConfig ?? { enabled: true },
+        };
+        if (manifest.style) {
+          try {
+            const css = await this.bridge.fetchExternalModuleText(
+              manifest.id,
+              manifest.style,
+            );
+            this.externalStyles.set(manifest.id, css);
+          } catch (styleErr) {
+            const msg = styleErr instanceof Error ? styleErr.message : String(styleErr);
+            await this.bridge.sendLog(
+              "WARN",
+              `ext:${manifest.id}`,
+              `Failed to load optional style ${manifest.style}: ${msg}`,
+            );
+          }
+        }
+        this.externalIds.add(manifest.id);
+        this.registry.set(manifest.id, normalized);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        this.errors.set(manifest.id, message);
+        await this.bridge.sendLog(
+          "ERROR",
+          `ext:${manifest.id}`,
+          `Failed to load external module: ${message}`,
+        );
+      }
+    }
+  }
+
+  async activateAll(): Promise<void> {
+    this.errors.clear();
+    this.allConfigs = await this.bridge.getConfig();
+    await this.loadExternalModules();
 
     for (const mod of this.registry.values()) {
       if (!mod.pages.includes(this.page)) {
+        continue;
+      }
+      if (!this.isModuleEnabled(mod)) {
+        continue;
+      }
+      await this.activateModule(mod);
+    }
+    this.emitChange();
+  }
+
+  async reloadExternalModules(): Promise<void> {
+    for (const id of Array.from(this.externalIds)) {
+      await this.deactivateModule(id);
+      this.registry.delete(id);
+      this.externalStyles.delete(id);
+      this.errors.delete(id);
+      this.externalIds.delete(id);
+    }
+
+    this.allConfigs = await this.bridge.getConfig();
+    await this.loadExternalModules();
+
+    for (const id of this.externalIds) {
+      const mod = this.registry.get(id);
+      if (!mod || !mod.pages.includes(this.page)) {
         continue;
       }
       if (!this.isModuleEnabled(mod)) {
@@ -235,6 +372,8 @@ export class ModuleHost {
     const ctx: TasselContext<Record<string, unknown>> = {
       page: this.page,
       ncm: this.ncm,
+      theme: this.theme,
+      lyrics: this.lyrics,
       log: this.makeLogger(mod.id),
       config: {
         get: () => ({ ...record.config }),
@@ -289,6 +428,11 @@ export class ModuleHost {
     };
 
     try {
+      const preloadCss = this.externalStyles.get(mod.id);
+      if (preloadCss) {
+        const dispose = this.styleAdapter.inject(mod.id, preloadCss);
+        record.disposers.push(dispose);
+      }
       await mod.activate(ctx);
       this.active.set(mod.id, record);
     } catch (err) {
@@ -401,6 +545,7 @@ export class ModuleHost {
         pages: [...mod.pages],
         enabled: config.enabled !== false,
         active: this.active.has(mod.id),
+        isExternal: this.externalIds.has(mod.id),
         error: this.errors.get(mod.id),
         config,
         configSchema: mod.configSchema ? [...mod.configSchema] : [],
@@ -410,7 +555,7 @@ export class ModuleHost {
 
   summary() {
     return {
-      builtin: Array.from(this.registry.keys()),
+      builtin: Array.from(this.builtinIds),
       external: [...this.externalManifests],
       active: Array.from(this.active.keys()),
       errors: Array.from(this.errors.entries()).map(([id, message]) => ({

@@ -8,7 +8,16 @@ import { tinyNcmModule } from "../../modules/tiny-ncm";
 import { TasselBridge } from "./bridge";
 import { ModuleHost } from "./module-host";
 import { createNcmApi } from "./ncm";
-import type { TasselGlobalApi, TasselModule } from "./types";
+import {
+  evaluateLyricProgress,
+  extractLyricsFromReduxState,
+  fetchLyricsById,
+  mergeLyrics,
+  parseLrc,
+  parseYrc,
+} from "./ncm/lyrics";
+import { createThemeService } from "./theme";
+import type { TasselGlobalApi, TasselLyricsApi, TasselModule } from "./types";
 import { SettingsPanel } from "./ui/settings-panel";
 
 const diagnosticsSmokeModule: TasselModule<{ enabled: boolean }> = {
@@ -48,10 +57,21 @@ function init(): void {
 
   const bridge = new TasselBridge(bootstrap);
   const ncm = createNcmApi();
+  const theme = createThemeService(ncm);
+  const lyrics: TasselLyricsApi = {
+    parseLrc,
+    parseYrc,
+    mergeLyrics,
+    extractLyricsFromReduxState,
+    evaluateLyricProgress,
+    fetchLyricsById,
+  };
   const host = new ModuleHost({
     page: bootstrap.page,
     bridge,
     ncm,
+    theme,
+    lyrics,
   });
 
   host.register(diagnosticsSmokeModule);
@@ -68,10 +88,13 @@ function init(): void {
     version: bootstrap.version,
     page: bootstrap.page,
     ncm,
+    theme,
+    lyrics,
     meta: () => bridge.getMeta(),
     getConfig: () => bridge.getConfig(),
     setModuleConfig: (moduleId, partial) => host.setModuleConfig(moduleId, partial),
     setModuleEnabled: (moduleId, enabled) => host.setModuleEnabled(moduleId, enabled),
+    reloadExternalModules: () => host.reloadExternalModules(),
     listModules: async () => host.summary(),
     openSettings: () => settingsPanel?.open(),
     closeSettings: () => settingsPanel?.close(),

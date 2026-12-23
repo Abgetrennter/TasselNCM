@@ -328,6 +328,17 @@ void LocalServer::registerRoutes() {
     });
 
     svr.Get("/api/modules", [this](const httplib::Request&, httplib::Response& res) {
+        std::vector<std::filesystem::path> devDirs;
+        const auto tasselCfg = configStore_.getModule("_tassel");
+        if (tasselCfg.contains("devModules") && tasselCfg["devModules"].is_array()) {
+            for (const auto& entry : tasselCfg["devModules"]) {
+                if (entry.is_string()) {
+                    devDirs.emplace_back(utf8::toWide(entry.get<std::string>()));
+                }
+            }
+        }
+        moduleScanner_.scan(devDirs);
+
         nlohmann::json list = nlohmann::json::array();
         for (const auto& mod : moduleScanner_.list()) {
             list.push_back(mod.toJson());

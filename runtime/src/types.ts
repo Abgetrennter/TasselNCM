@@ -4,6 +4,101 @@ export type CornerMode = "default" | "none" | "round" | "roundSmall";
 
 export type NcmPlaybackState = "End" | "Stop" | "Pause" | "Playing";
 
+export type Md3SchemeVariant = "tonalSpot" | "vibrant" | "expressive" | "fidelity";
+
+export type ThemeMode = "auto" | "dark" | "light";
+
+export interface Md3Palette {
+  seedHex: string;
+  isDark: boolean;
+  variant: Md3SchemeVariant;
+  sourceUrl: string;
+  primary: string;
+  primaryRgb: string;
+  onPrimary: string;
+  onPrimaryRgb: string;
+  primaryContainer: string;
+  primaryContainerRgb: string;
+  onPrimaryContainer: string;
+  onPrimaryContainerRgb: string;
+  secondary: string;
+  secondaryRgb: string;
+  secondaryContainer: string;
+  secondaryContainerRgb: string;
+  tertiary: string;
+  tertiaryRgb: string;
+  surface: string;
+  surfaceRgb: string;
+  surfaceContainerLowest: string;
+  surfaceContainerLowestRgb: string;
+  surfaceContainerLow: string;
+  surfaceContainerLowRgb: string;
+  surfaceContainer: string;
+  surfaceContainerRgb: string;
+  surfaceContainerHigh: string;
+  surfaceContainerHighRgb: string;
+  surfaceContainerHighest: string;
+  surfaceContainerHighestRgb: string;
+  onSurface: string;
+  onSurfaceRgb: string;
+  onSurfaceVariant: string;
+  onSurfaceVariantRgb: string;
+  outline: string;
+  outlineRgb: string;
+  outlineVariant: string;
+  outlineVariantRgb: string;
+}
+
+export interface ThemeOptions {
+  colorSource?: "cover" | "custom";
+  customSeed?: string;
+  mode?: ThemeMode;
+  variant?: Md3SchemeVariant;
+}
+
+export interface TasselThemeApi {
+  getPalette(): Md3Palette;
+  setOptions(options: ThemeOptions): Promise<Md3Palette>;
+  refresh(): Promise<Md3Palette>;
+  subscribe(listener: (palette: Md3Palette) => void): DisposeFn;
+}
+
+export interface DynamicLyricWordLike {
+  time: number;
+  duration: number;
+  word: string;
+}
+
+export interface LyricLineLike {
+  time: number;
+  duration: number;
+  original: string;
+  translated?: string;
+  romaji?: string;
+  words?: DynamicLyricWordLike[];
+}
+
+export interface LyricProgressLike {
+  index: number;
+  current: LyricLineLike | null;
+  next: LyricLineLike | null;
+  basicProgress: number;
+}
+
+export interface TasselLyricsApi {
+  parseLrc(lrcText: string): Array<{ time: number; text: string }>;
+  parseYrc(yrcText: string): LyricLineLike[];
+  mergeLyrics(sources: {
+    yrc?: string;
+    lrc?: string;
+    tlyric?: string;
+    romalrc?: string;
+  }): LyricLineLike[];
+  extractLyricsFromReduxState(lyricSlice: Record<string, unknown> | null): LyricLineLike[];
+  evaluateLyricProgress(lines: LyricLineLike[], currentTimeMs: number): LyricProgressLike;
+  fetchLyricsById(trackId: string): Promise<LyricLineLike[]>;
+}
+
 export type DisposeFn = () => void;
 
 export interface TasselBootstrap {
@@ -156,6 +251,8 @@ export interface TasselContext<
   window: TasselWindowScope;
   media: TasselMediaScope;
   ncm: NcmApi;
+  theme: TasselThemeApi;
+  lyrics: TasselLyricsApi;
   log: TasselLogApi;
 }
 
@@ -180,6 +277,7 @@ export interface RegisteredModuleSnapshot {
   pages: TasselPageKind[];
   enabled: boolean;
   active: boolean;
+  isExternal?: boolean;
   error?: string;
   config: Record<string, unknown>;
   configSchema: ConfigFieldSchema[];
@@ -224,6 +322,8 @@ export interface TasselGlobalApi {
   version: string;
   page: TasselPageKind;
   ncm: NcmApi;
+  theme: TasselThemeApi;
+  lyrics: TasselLyricsApi;
   meta(): Promise<TasselMeta>;
   getConfig(): Promise<Record<string, Record<string, unknown>>>;
   setModuleConfig(
@@ -231,6 +331,7 @@ export interface TasselGlobalApi {
     partial: Record<string, unknown>,
   ): Promise<void>;
   setModuleEnabled(moduleId: string, enabled: boolean): Promise<void>;
+  reloadExternalModules(): Promise<void>;
   listModules(): Promise<{
     builtin: string[];
     external: ExternalModuleManifest[];

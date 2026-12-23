@@ -81,6 +81,29 @@ export class TasselBridge {
     return Array.isArray(data.modules) ? data.modules : [];
   }
 
+  async fetchExternalModuleText(moduleId: string, relPath: string): Promise<string> {
+    const safeRel = relPath
+      .replace(/^\/+/, "")
+      .split("/")
+      .map((seg) => encodeURIComponent(seg))
+      .join("/");
+    const res = await fetch(
+      `${this.baseUrl}/api/modules/${encodeURIComponent(moduleId)}/${safeRel}`,
+      {
+        headers: {
+          "X-Tassel-Token": this.token,
+        },
+        cache: "no-store",
+      },
+    );
+    if (!res.ok) {
+      throw new Error(
+        `Failed to fetch external module asset ${moduleId}/${relPath}: ${res.status}`,
+      );
+    }
+    return res.text();
+  }
+
   async sendLog(
     level: "INFO" | "WARN" | "ERROR",
     tag: string,
