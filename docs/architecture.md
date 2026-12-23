@@ -13,7 +13,7 @@
 
 ## 2. 目录与运行位置约定
 
-- 仓库路径：`e:\Code\ncm\TasselNCM`
+- 仓库结构：`TasselNCM/`
 - 默认数据目录：`%LOCALAPPDATA%\TasselNCM`（可通过环境变量 `TASSEL_DATA_DIR` 覆盖）
   - `config.json`：模块化配置（原子写入）
   - `tassel.log` / `tassel.log.1`：限大小滚动日志（单文件 2 MiB 上限）
@@ -23,7 +23,7 @@
 ## 3. 仓库结构
 
 ```text
-e:\Code\ncm\TasselNCM\
+TasselNCM/
 ├── CMakeLists.txt              # C++20 + ASM_MASM，纯 x64
 ├── CMakePresets.json           # release / debug 预设（Ninja + vcpkg static-md）
 ├── vcpkg.json                  # 仅 3 个依赖：detours, cpp-httplib, nlohmann-json
