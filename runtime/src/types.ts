@@ -257,11 +257,22 @@ interface NativeCommandBridge {
   ) => void;
 }
 
+interface NativeChannelRegisterCall {
+  (eventName: string, callback: (...args: unknown[]) => void): void;
+  __HACKED__?: boolean;
+}
+
+interface NativeChannel {
+  registerCall?: NativeChannelRegisterCall;
+  call?: (command: string, callback: unknown, params?: unknown) => void;
+}
+
 declare global {
   interface Window {
     __TASSEL_BOOTSTRAP__?: TasselBootstrap;
     __TASSEL_INITIALIZED__?: boolean;
     tassel?: TasselGlobalApi;
+    channel?: NativeChannel;
     legacyNativeCmder?: NativeCommandBridge;
     dbg?: {
       Command?: NativeCommandBridge;

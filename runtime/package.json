@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node scripts/embed-bundle.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test ../tests/runtime/module-host.test.mjs ../tests/runtime/lyrics.test.mjs"
+    "test": "node --test ../tests/runtime/module-host.test.mjs ../tests/runtime/lyrics.test.mjs ../tests/runtime/ncm-progress.test.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",

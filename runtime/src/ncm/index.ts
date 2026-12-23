@@ -121,6 +121,9 @@ export function createNcmApi(
   storeResolver: () => ReduxStore | null = discoverReduxStore,
 ): NcmApi {
   let cachedStore: ReduxStore | null = null;
+  const playProgressListeners = new Set<(seconds: number) => void>();
+  let progressChannelAttached = false;
+  let progressAttachTimer: ReturnType<typeof setInterval> | null = null;
 
   const getStore = (): ReduxStore | null => {
     if (cachedStore) {
@@ -131,6 +134,77 @@ export function createNcmApi(
       cachedStore = found;
     }
     return cachedStore;
+  };
+
+  const toFiniteNumber = (value: unknown): number | null => {
+    if (typeof value === "number" && Number.isFinite(value)) {
+      return value;
+    }
+    if (typeof value === "string" && value.trim() !== "") {
+      const parsed = Number(value);
+      if (Number.isFinite(parsed)) {
+        return parsed;
+      }
+    }
+    return null;
+  };
+
+  const emitProgress = (seconds: number): void => {
+    for (const listener of playProgressListeners) {
+      try {
+        listener(seconds);
+      } catch {
+        // Isolate subscriber errors so other listeners keep receiving ticks.
+      }
+    }
+  };
+
+  const markAsPcNew = <T extends (...args: unknown[]) => void>(fn: T): T => {
+    Object.defineProperty(fn, "_from", {
+      get: () => "pc-new",
+      enumerable: false,
+      configurable: true,
+    });
+    return fn;
+  };
+
+  const onPlayProgressDispatcher = markAsPcNew((...args: unknown[]) => {
+    // NCM 3.1.33 audioplayer.onPlayProgress sends (playId, currentSeconds, cacheProgress, force)
+    const seconds = toFiniteNumber(args[1]) ?? toFiniteNumber(args[0]);
+    if (seconds !== null) {
+      emitProgress(seconds);
+    }
+  });
+
+  const onSeekDispatcher = markAsPcNew((...args: unknown[]) => {
+    // NCM 3.1.33 audioplayer.onSeek exposes target seconds at args[3]
+    const seconds = toFiniteNumber(args[3]) ?? toFiniteNumber(args[1]);
+    if (seconds !== null) {
+      emitProgress(seconds);
+    }
+  });
+
+  const attachNativeProgressChannel = (): boolean => {
+    if (progressChannelAttached) {
+      return true;
+    }
+    if (typeof window === "undefined" || getStore() === null) {
+      return false;
+    }
+    const registerCall = window.channel?.registerCall;
+    // Wait until LegacyHacker.hackWindowChannelRegisterCall(true) has wrapped window.channel.registerCall
+    // so our "pc-new" slot coexists with NCM's own "websdk" slot without colliding.
+    if (typeof registerCall !== "function" || registerCall.__HACKED__ !== true) {
+      return false;
+    }
+    registerCall.call(window.channel, "audioplayer.onPlayProgress", onPlayProgressDispatcher);
+    registerCall.call(window.channel, "audioplayer.onSeek", onSeekDispatcher);
+    progressChannelAttached = true;
+    if (progressAttachTimer) {
+      clearInterval(progressAttachTimer);
+      progressAttachTimer = null;
+    }
+    return true;
   };
 
   return {
@@ -240,71 +314,23 @@ export function createNcmApi(
       if (typeof window === "undefined") {
         return () => {};
       }
-      const handler = (...args: unknown[]) => {
-        // NCM 3.1.33 audioplayer.onPlayProgress sends (playId, currentSeconds, cacheProgress, force)
-        let seconds: number | null = null;
-        if (typeof args[1] === "number") {
-          seconds = args[1];
-        } else if (typeof args[1] === "string" && args[1].trim() !== "") {
-          const parsed = Number(args[1]);
-          if (Number.isFinite(parsed)) seconds = parsed;
-        } else if (typeof args[0] === "number") {
-          seconds = args[0];
-        }
-        if (seconds !== null && Number.isFinite(seconds)) {
-          callback(seconds);
-        }
-      };
+      playProgressListeners.add(callback);
 
-      let disposed = false;
-      let attachedTarget: {
-        appendRegisterCall?: (n: string, ns: string, fn: (...a: unknown[]) => void) => void;
-        removeRegisterCall?: (n: string, ns: string, fn: (...a: unknown[]) => void) => void;
-      } | null = null;
-      let retryTimer: ReturnType<typeof setInterval> | null = null;
-
-      const tryAttach = (): boolean => {
-        if (disposed || attachedTarget) {
-          return true;
-        }
-        // Wait until the Redux store is mounted so LegacyHacker has finished binding native events.
-        if (!this.isReady()) {
-          return false;
-        }
-        const candidates = [window.legacyNativeCmder, window.dbg?.Command];
-        for (const candidate of candidates) {
-          if (candidate && typeof candidate.appendRegisterCall === "function") {
-            candidate.appendRegisterCall("PlayProgress", "audioplayer", handler);
-            attachedTarget = candidate;
-            return true;
-          }
-        }
-        return false;
-      };
-
-      if (!tryAttach()) {
+      if (!progressChannelAttached && !attachNativeProgressChannel() && !progressAttachTimer) {
         let attempts = 0;
-        retryTimer = setInterval(() => {
+        progressAttachTimer = setInterval(() => {
           attempts += 1;
-          if (tryAttach() || attempts >= 75) {
-            if (retryTimer) {
-              clearInterval(retryTimer);
-              retryTimer = null;
+          if (attachNativeProgressChannel() || attempts >= 150) {
+            if (progressAttachTimer) {
+              clearInterval(progressAttachTimer);
+              progressAttachTimer = null;
             }
           }
         }, 200);
       }
 
       return () => {
-        disposed = true;
-        if (retryTimer) {
-          clearInterval(retryTimer);
-          retryTimer = null;
-        }
-        if (attachedTarget && typeof attachedTarget.removeRegisterCall === "function") {
-          attachedTarget.removeRegisterCall("PlayProgress", "audioplayer", handler);
-        }
-        attachedTarget = null;
+        playProgressListeners.delete(callback);
       };
     },
 

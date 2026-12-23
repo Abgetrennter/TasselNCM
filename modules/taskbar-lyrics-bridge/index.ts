@@ -27,7 +27,7 @@ let backendOnline = false;
 let currentLines: LyricLine[] = [];
 let lastLineIndex = -2;
 let lastPostTime = 0;
-let lastProgressTickAt = 0;
+let lastProgressSeconds: number | null = null;
 let loggedProgressActive = false;
 let currentTrackId = "";
 let lastLoggedTrackKey = "";
@@ -136,19 +136,26 @@ function refreshLyricsFromStore(ctx: TasselContext<TaskbarLyricsConfig>): void {
   }
 }
 
-function pushCurrentFallbackLine(
+function syncCurrentOrHeader(
   ctx: TasselContext<TaskbarLyricsConfig>,
   cfg: TaskbarLyricsConfig,
 ): void {
-  if (!backendOnline || currentLines.length === 0) {
+  if (!backendOnline) {
     return;
   }
-  const playing = ctx.ncm.getPlayingSong();
-  const idxRaw = playing?.playingLyricLineNumber;
-  if (typeof idxRaw === "number" && idxRaw >= 0 && idxRaw < currentLines.length) {
-    lastLineIndex = idxRaw;
-    sendLine(cfg, currentLines[idxRaw], currentLines[idxRaw + 1] ?? null, -1);
+  if (lastProgressSeconds !== null && currentLines.length > 0) {
+    const currentTimeMs = lastProgressSeconds * 1000 + (cfg.offsetMs ?? 0);
+    const progress = evaluateLyricProgress(currentLines, currentTimeMs);
+    lastLineIndex = progress.index;
+    lastPostTime = Date.now();
+    if (!progress.current) {
+      sendTrackHeader(ctx, cfg);
+      return;
+    }
+    sendLine(cfg, progress.current, progress.next, progress.basicProgress);
+    return;
   }
+  sendTrackHeader(ctx, cfg);
 }
 
 async function ensureLyricsLoaded(
@@ -173,9 +180,7 @@ async function ensureLyricsLoaded(
     lastLineIndex = -2;
     const hasYrc = fetched.some((line) => Boolean(line.words && line.words.length > 0));
     ctx.log.info(`Fetched ${fetched.length} lines via API (hasYrc=${hasYrc}) for track=${trackId}`);
-    if (Date.now() - lastProgressTickAt > 1500) {
-      pushCurrentFallbackLine(ctx, cfg);
-    }
+    syncCurrentOrHeader(ctx, cfg);
   }
 }
 
@@ -192,11 +197,7 @@ async function checkBackendHealth(
     if (backendOnline && !wasOnline) {
       ctx.log.info(`Taskbar-Lyrics backend online on 127.0.0.1:${cfg.port}`);
       void ensureLyricsLoaded(ctx, cfg, currentTrackId).then(() => {
-        if (currentLines.length > 0 && Date.now() - lastProgressTickAt > 1500) {
-          pushCurrentFallbackLine(ctx, cfg);
-        } else if (currentLines.length === 0) {
-          sendTrackHeader(ctx, cfg);
-        }
+        syncCurrentOrHeader(ctx, cfg);
       });
     }
   } catch {
@@ -209,7 +210,7 @@ function handleProgress(
   cfg: TaskbarLyricsConfig,
   seconds: number,
 ): void {
-  lastProgressTickAt = Date.now();
+  lastProgressSeconds = seconds;
   if (!loggedProgressActive) {
     loggedProgressActive = true;
     ctx.log.info(`PlayProgress active (t=${seconds.toFixed(2)}s, lines=${currentLines.length})`);
@@ -260,7 +261,7 @@ function cleanup(): void {
   backendOnline = false;
   currentLines = [];
   lastLineIndex = -2;
-  lastProgressTickAt = 0;
+  lastProgressSeconds = null;
   loggedProgressActive = false;
   currentTrackId = "";
   lastLoggedTrackKey = "";
@@ -333,6 +334,7 @@ export const taskbarLyricsBridgeModule: TasselModule<TaskbarLyricsConfig> = {
             currentTrackId = trackId;
             currentLines = [];
             lastLineIndex = -2;
+            lastProgressSeconds = null;
             sendTrackHeader(activeCtx, activeCfg);
             if (trackId) {
               void ensureLyricsLoaded(activeCtx, activeCfg, trackId);
@@ -362,28 +364,7 @@ export const taskbarLyricsBridgeModule: TasselModule<TaskbarLyricsConfig> = {
           () => {
             if (!activeCtx || !activeCfg) return;
             refreshLyricsFromStore(activeCtx);
-            if (Date.now() - lastProgressTickAt > 1500 && currentLines.length > 0) {
-              pushCurrentFallbackLine(activeCtx, activeCfg);
-            }
-          },
-        ),
-      );
-
-      disposers.push(
-        activeCtx.ncm.subscribe(
-          (state) => {
-            const p = state.playing as Record<string, unknown> | undefined;
-            return typeof p?.playingLyricLineNumber === "number"
-              ? p.playingLyricLineNumber
-              : -1;
-          },
-          (lineNo) => {
-            if (!activeCtx || !activeCfg) return;
-            if (Date.now() - lastProgressTickAt <= 1500) return;
-            if (lineNo >= 0 && lineNo < currentLines.length) {
-              lastLineIndex = lineNo;
-              sendLine(activeCfg, currentLines[lineNo], currentLines[lineNo + 1] ?? null, -1);
-            }
+            syncCurrentOrHeader(activeCtx, activeCfg);
           },
         ),
       );
@@ -393,7 +374,11 @@ export const taskbarLyricsBridgeModule: TasselModule<TaskbarLyricsConfig> = {
     activeCfg = next;
     lastLineIndex = -2;
     if (activeCtx) {
-      void checkBackendHealth(activeCtx, next);
+      if (backendOnline) {
+        syncCurrentOrHeader(activeCtx, next);
+      } else {
+        void checkBackendHealth(activeCtx, next);
+      }
     }
   },
   deactivate() {
