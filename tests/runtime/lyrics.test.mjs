@@ -90,6 +90,17 @@ test("extractLyricsFromReduxState supports raw yrcInfo and lyricLines arrays", (
   assert.equal(fromArray[0].time, 1200);
   assert.equal(fromArray[0].duration, 3000);
   assert.equal(fromArray[0].translated, "第一句");
+
+  const fromIntSeconds = extractLyricsFromReduxState({
+    lyricLines: [
+      { time: 10, lyric: "整数秒歌词" },
+      { time: 20, lyric: "下一句" },
+    ],
+  });
+  assert.equal(fromIntSeconds.length, 2);
+  assert.equal(fromIntSeconds[0].time, 10000);
+  assert.equal(fromIntSeconds[0].duration, 10000);
+  assert.equal(fromIntSeconds[1].time, 20000);
 });
 
 test("evaluateLyricProgress handles before-start, word-level YRC, and line fallback", () => {

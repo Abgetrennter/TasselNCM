@@ -20,6 +20,47 @@ export interface LyricProgressResult {
   basicProgress: number;
 }
 
+const lyricFetchCache = new Map<string, LyricLine[]>();
+
+export async function fetchLyricsById(trackId: string): Promise<LyricLine[]> {
+  const id = String(trackId ?? "").trim();
+  if (!id || !/^\d+$/.test(id)) {
+    return [];
+  }
+  const cached = lyricFetchCache.get(id);
+  if (cached) {
+    return cached;
+  }
+
+  try {
+    const url = `https://music.163.com/api/song/lyric/v1?id=${encodeURIComponent(id)}&cp=false&lv=1&tv=1&rv=1&yv=1&ytv=1&yrv=1`;
+    const res = await fetch(url);
+    if (!res.ok) {
+      return [];
+    }
+    const data = (await res.json()) as {
+      lrc?: { lyric?: string };
+      tlyric?: { lyric?: string };
+      romalrc?: { lyric?: string };
+      yrc?: { lyric?: string };
+      ytlrc?: { lyric?: string };
+      yromalrc?: { lyric?: string };
+    };
+    const merged = mergeLyrics({
+      yrc: data.yrc?.lyric,
+      lrc: data.lrc?.lyric,
+      tlyric: data.ytlrc?.lyric || data.tlyric?.lyric,
+      romalrc: data.yromalrc?.lyric || data.romalrc?.lyric,
+    });
+    if (merged.length > 0) {
+      lyricFetchCache.set(id, merged);
+    }
+    return merged;
+  } catch {
+    return [];
+  }
+}
+
 interface RawTimedLine {
   time: number;
   text: string;
@@ -208,17 +249,15 @@ function normalizeReduxLineArray(raw: unknown): RawTimedLine[] {
   for (const item of raw) {
     if (!item || typeof item !== "object") continue;
     const obj = item as Record<string, unknown>;
+    const candidateTime = obj.time ?? obj.timestamp ?? obj.t;
     const rawTime =
-      typeof obj.time === "number"
-        ? obj.time
-        : typeof obj.timestamp === "number"
-          ? obj.timestamp
-          : typeof obj.t === "number"
-            ? obj.t
-            : null;
+      typeof candidateTime === "number"
+        ? candidateTime
+        : typeof candidateTime === "string" && candidateTime.trim() !== ""
+          ? Number(candidateTime)
+          : null;
     if (rawTime === null || !Number.isFinite(rawTime)) continue;
 
-    // Normalize NCM timestamps: values already >= 1000 or non-integer < 1000 seconds check
     const rawText =
       typeof obj.originalLyric === "string"
         ? obj.originalLyric
@@ -236,10 +275,9 @@ function normalizeReduxLineArray(raw: unknown): RawTimedLine[] {
     out.push({ time: rawTime, text });
   }
 
-  // If timestamps look like seconds (max <= 1200 and contain decimals), convert to ms
-  const hasDecimals = out.some((x) => !Number.isInteger(x.time));
+  // NCM 3.1.33 stores lyricLines[].time in seconds (even when values are exact integers).
   const maxTime = out.reduce((m, x) => Math.max(m, x.time), 0);
-  if (hasDecimals && maxTime > 0 && maxTime < 3600) {
+  if (maxTime > 0 && maxTime < 3600) {
     return out
       .map((x) => ({ time: Math.round(x.time * 1000), text: x.text }))
       .sort((a, b) => a.time - b.time);

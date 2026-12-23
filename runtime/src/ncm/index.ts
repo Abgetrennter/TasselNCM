@@ -241,12 +241,16 @@ export function createNcmApi(
         return () => {};
       }
       const handler = (...args: unknown[]) => {
-        const seconds =
-          typeof args[1] === "number"
-            ? args[1]
-            : typeof args[0] === "number"
-              ? args[0]
-              : null;
+        // NCM 3.1.33 audioplayer.onPlayProgress sends (playId, currentSeconds, cacheProgress, force)
+        let seconds: number | null = null;
+        if (typeof args[1] === "number") {
+          seconds = args[1];
+        } else if (typeof args[1] === "string" && args[1].trim() !== "") {
+          const parsed = Number(args[1]);
+          if (Number.isFinite(parsed)) seconds = parsed;
+        } else if (typeof args[0] === "number") {
+          seconds = args[0];
+        }
         if (seconds !== null && Number.isFinite(seconds)) {
           callback(seconds);
         }
@@ -263,6 +267,10 @@ export function createNcmApi(
         if (disposed || attachedTarget) {
           return true;
         }
+        // Wait until the Redux store is mounted so LegacyHacker has finished binding native events.
+        if (!this.isReady()) {
+          return false;
+        }
         const candidates = [window.legacyNativeCmder, window.dbg?.Command];
         for (const candidate of candidates) {
           if (candidate && typeof candidate.appendRegisterCall === "function") {
@@ -278,7 +286,7 @@ export function createNcmApi(
         let attempts = 0;
         retryTimer = setInterval(() => {
           attempts += 1;
-          if (tryAttach() || attempts >= 50) {
+          if (tryAttach() || attempts >= 75) {
             if (retryTimer) {
               clearInterval(retryTimer);
               retryTimer = null;
