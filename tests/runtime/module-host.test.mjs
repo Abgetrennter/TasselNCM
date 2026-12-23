@@ -1,0 +1,255 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const runtimeRoot = path.resolve(__dirname, "..", "..", "runtime");
+const require = createRequire(import.meta.url);
+const esbuild = require(path.join(runtimeRoot, "node_modules", "esbuild"));
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tassel-host-test-"));
+const outHostFile = path.join(tmpDir, "module-host.mjs");
+const outNcmFile = path.join(tmpDir, "ncm.mjs");
+await esbuild.build({
+  entryPoints: [path.join(runtimeRoot, "src", "module-host.ts")],
+  outfile: outHostFile,
+  bundle: true,
+  format: "esm",
+  target: ["node20"],
+});
+await esbuild.build({
+  entryPoints: [path.join(runtimeRoot, "src", "ncm", "index.ts")],
+  outfile: outNcmFile,
+  bundle: true,
+  format: "esm",
+  target: ["node20"],
+});
+
+const { ModuleHost } = await import(`file://${outHostFile.replace(/\\/g, "/")}`);
+const { createNcmApi } = await import(`file://${outNcmFile.replace(/\\/g, "/")}`);
+
+function createMockBridge(initialConfig = {}) {
+  const configs = structuredClone(initialConfig);
+  const logs = [];
+  return {
+    configs,
+    logs,
+    async getConfig() {
+      return structuredClone(configs);
+    },
+    async putModuleConfig(id, cfg) {
+      configs[id] = structuredClone(cfg);
+    },
+    async listExternalModules() {
+      return [];
+    },
+    async sendLog(level, tag, message) {
+      logs.push({ level, tag, message });
+    },
+  };
+}
+
+function createMockNcm() {
+  return {
+    isReady: () => false,
+    waitForReady: async () => false,
+    getState: () => null,
+    getPlayingSong: () => null,
+    getPlayingState: () => null,
+    getPlayingList: () => null,
+    getLyricState: () => null,
+    getResourceName: () => null,
+    getResourceArtists: () => null,
+    dispatch: () => undefined,
+    subscribe: () => () => {},
+    inspectStore: () => ({
+      available: false,
+      methodNames: [],
+      topKeys: [],
+      playingKeys: [],
+      lyricKeys: [],
+    }),
+  };
+}
+
+test("filters modules by target page", async () => {
+  const host = new ModuleHost({
+    page: "subapp",
+    bridge: createMockBridge(),
+    ncm: createMockNcm(),
+  });
+  host.register({
+    id: "main-only",
+    name: "Main Only",
+    description: "",
+    pages: ["main"],
+    defaultConfig: {},
+    activate() {},
+  });
+  host.register({
+    id: "sub-ok",
+    name: "Sub Ok",
+    description: "",
+    pages: ["subapp"],
+    defaultConfig: {},
+    activate() {},
+  });
+  await host.activateAll();
+  const s = host.summary();
+  assert.deepEqual(s.active, ["sub-ok"]);
+  assert.equal(s.errors.length, 0);
+});
+
+test("isolates activation errors without blocking siblings", async () => {
+  const bridge = createMockBridge();
+  let disposedOnFailure = false;
+  const styleAdapter = {
+    inject() {
+      return () => {
+        disposedOnFailure = true;
+      };
+    },
+  };
+  const isolatedHost = new ModuleHost({
+    page: "main",
+    bridge,
+    ncm: createMockNcm(),
+    styleAdapter,
+  });
+  isolatedHost.register({
+    id: "broken",
+    name: "Broken",
+    description: "",
+    pages: ["main"],
+    defaultConfig: {},
+    activate(ctx) {
+      ctx.style.inject("body {}");
+      throw new Error("boom");
+    },
+  });
+  isolatedHost.register({
+    id: "healthy",
+    name: "Healthy",
+    description: "",
+    pages: ["main"],
+    defaultConfig: {},
+    activate() {},
+  });
+
+  await isolatedHost.activateAll();
+  const s = isolatedHost.summary();
+  assert.equal(disposedOnFailure, true);
+  assert.deepEqual(s.active, ["healthy"]);
+  assert.equal(s.errors.length, 1);
+  assert.equal(s.errors[0].id, "broken");
+  assert.match(s.errors[0].message, /boom/);
+});
+
+test("disposes injected styles and observers on deactivate", async () => {
+  let styleRemoved = 0;
+  let observerDisconnected = 0;
+  const host = new ModuleHost({
+    page: "main",
+    bridge: createMockBridge(),
+    ncm: createMockNcm(),
+    styleAdapter: {
+      inject: () => () => {
+        styleRemoved += 1;
+      },
+    },
+    observerAdapter: {
+      observe: () => () => {
+        observerDisconnected += 1;
+      },
+      waitFor: async () => null,
+    },
+  });
+  host.register({
+    id: "cleanup",
+    name: "Cleanup",
+    description: "",
+    pages: ["main"],
+    defaultConfig: {},
+    activate(ctx) {
+      ctx.style.inject(".a{}");
+      ctx.dom.observe({}, {}, () => {});
+    },
+  });
+  await host.activateAll();
+  await host.deactivateAll();
+  assert.equal(styleRemoved, 1);
+  assert.equal(observerDisconnected, 1);
+  assert.deepEqual(host.summary().active, []);
+});
+
+test("propagates config updates to subscribers and persistence bridge", async () => {
+  const bridge = createMockBridge({ demo: { enabled: true, opacity: 0.5 } });
+  const seen = [];
+  const host = new ModuleHost({
+    page: "main",
+    bridge,
+    ncm: createMockNcm(),
+  });
+  host.register({
+    id: "demo",
+    name: "Demo",
+    description: "",
+    pages: ["main"],
+    defaultConfig: { enabled: false, opacity: 1 },
+    activate(ctx) {
+      ctx.config.subscribe((next, prev) => {
+        seen.push({ next, prev });
+      });
+    },
+  });
+  await host.activateAll();
+  await host.setModuleConfig("demo", { opacity: 0.8 });
+
+  assert.equal(bridge.configs.demo.opacity, 0.8);
+  assert.equal(bridge.configs.demo.enabled, true);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].prev.opacity, 0.5);
+  assert.equal(seen[0].next.opacity, 0.8);
+});
+
+test("ncm api wraps redux store selectors and subscriptions", () => {
+  let state = {
+    playing: { playingState: "Pause", resourceName: "Song A" },
+    "async:lyric": { lyricLines: [] },
+  };
+  const listeners = new Set();
+  const mockStore = {
+    getState: () => state,
+    dispatch: (action) => action,
+    subscribe: (fn) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+  };
+  const ncm = createNcmApi(() => mockStore);
+  assert.equal(ncm.isReady(), true);
+  assert.equal(ncm.getResourceName(), "Song A");
+  assert.deepEqual(ncm.inspectStore().lyricKeys, ["lyricLines"]);
+
+  const changes = [];
+  const dispose = ncm.subscribe(
+    (s) => s.playing.resourceName,
+    (next, prev) => changes.push({ next, prev }),
+  );
+  // Same value should not fire
+  for (const fn of listeners) fn();
+  assert.equal(changes.length, 0);
+
+  state = { ...state, playing: { playingState: "Playing", resourceName: "Song B" } };
+  for (const fn of listeners) fn();
+  assert.deepEqual(changes, [{ next: "Song B", prev: "Song A" }]);
+
+  dispose();
+  state = { ...state, playing: { playingState: "Playing", resourceName: "Song C" } };
+  for (const fn of listeners) fn();
+  assert.equal(changes.length, 1);
+});

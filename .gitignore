@@ -1,0 +1,16 @@
+# Build artifacts
+build/
+vcpkg_installed/
+native/generated/
+.vs/
+*.user
+*.pdb
+*.log
+
+# Node / frontend
+runtime/node_modules/
+runtime/dist/
+
+# OS / editor
+Thumbs.db
+.DS_Store
