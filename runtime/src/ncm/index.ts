@@ -232,6 +232,74 @@ export function createNcmApi(
       return store ? store.dispatch(action) : undefined;
     },
 
+    requestLyricsRefresh(): void {
+      this.dispatch({ type: "async:lyric/fetchLyric", payload: { force: false } });
+    },
+
+    onPlayProgress(callback: (seconds: number) => void): DisposeFn {
+      if (typeof window === "undefined") {
+        return () => {};
+      }
+      const handler = (...args: unknown[]) => {
+        const seconds =
+          typeof args[1] === "number"
+            ? args[1]
+            : typeof args[0] === "number"
+              ? args[0]
+              : null;
+        if (seconds !== null && Number.isFinite(seconds)) {
+          callback(seconds);
+        }
+      };
+
+      let disposed = false;
+      let attachedTarget: {
+        appendRegisterCall?: (n: string, ns: string, fn: (...a: unknown[]) => void) => void;
+        removeRegisterCall?: (n: string, ns: string, fn: (...a: unknown[]) => void) => void;
+      } | null = null;
+      let retryTimer: ReturnType<typeof setInterval> | null = null;
+
+      const tryAttach = (): boolean => {
+        if (disposed || attachedTarget) {
+          return true;
+        }
+        const candidates = [window.legacyNativeCmder, window.dbg?.Command];
+        for (const candidate of candidates) {
+          if (candidate && typeof candidate.appendRegisterCall === "function") {
+            candidate.appendRegisterCall("PlayProgress", "audioplayer", handler);
+            attachedTarget = candidate;
+            return true;
+          }
+        }
+        return false;
+      };
+
+      if (!tryAttach()) {
+        let attempts = 0;
+        retryTimer = setInterval(() => {
+          attempts += 1;
+          if (tryAttach() || attempts >= 50) {
+            if (retryTimer) {
+              clearInterval(retryTimer);
+              retryTimer = null;
+            }
+          }
+        }, 200);
+      }
+
+      return () => {
+        disposed = true;
+        if (retryTimer) {
+          clearInterval(retryTimer);
+          retryTimer = null;
+        }
+        if (attachedTarget && typeof attachedTarget.removeRegisterCall === "function") {
+          attachedTarget.removeRegisterCall("PlayProgress", "audioplayer", handler);
+        }
+        attachedTarget = null;
+      };
+    },
+
     subscribe<T>(
       selector: (state: Record<string, unknown>) => T,
       onChange: (next: T, prev: T) => void,

@@ -47,9 +47,13 @@ async function renderBackground(
   }
 
   if (!layerEl) {
+    const parent = document.body ?? document.documentElement;
+    if (!parent) {
+      return;
+    }
     layerEl = document.createElement("div");
     layerEl.id = BG_LAYER_ID;
-    document.body.prepend(layerEl);
+    parent.prepend(layerEl);
   }
 
   const isVideo = VIDEO_EXT_RE.test(path);
@@ -97,6 +101,20 @@ async function renderBackground(
 #root, #app {
   position: relative;
   z-index: 1;
+  background-color: transparent !important;
+}
+[class*="AppEle_"],
+[class*="RightContainer_"],
+#page_pc_main_tab,
+#page_pc_main_nav,
+#page_pc_home {
+  background-color: transparent !important;
+}
+#page_pc_main_tab {
+  background-color: rgba(16, 18, 24, 0.28) !important;
+}
+[class*="RightContainer_"] {
+  background-color: rgba(14, 16, 22, 0.22) !important;
 }
 `;
   if (styleDispose) {

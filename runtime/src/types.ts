@@ -211,6 +211,8 @@ export interface NcmApi {
   getResourceName(): string | null;
   getResourceArtists(): unknown[] | null;
   dispatch(action: unknown): unknown;
+  requestLyricsRefresh(): void;
+  onPlayProgress(callback: (seconds: number) => void): DisposeFn;
   subscribe<T>(
     selector: (state: Record<string, unknown>) => T,
     onChange: (next: T, prev: T) => void,
@@ -238,7 +240,21 @@ export interface TasselGlobalApi {
   openSettings(): void;
   closeSettings(): void;
   toggleSettings(): void;
+  setSettingsPreview(clear: boolean): void;
   reload(): Promise<void>;
+}
+
+interface NativeCommandBridge {
+  appendRegisterCall?: (
+    name: string,
+    namespace: string,
+    fn: (...args: unknown[]) => void,
+  ) => void;
+  removeRegisterCall?: (
+    name: string,
+    namespace: string,
+    fn: (...args: unknown[]) => void,
+  ) => void;
 }
 
 declare global {
@@ -246,5 +262,10 @@ declare global {
     __TASSEL_BOOTSTRAP__?: TasselBootstrap;
     __TASSEL_INITIALIZED__?: boolean;
     tassel?: TasselGlobalApi;
+    legacyNativeCmder?: NativeCommandBridge;
+    dbg?: {
+      Command?: NativeCommandBridge;
+      [key: string]: unknown;
+    };
   }
 }

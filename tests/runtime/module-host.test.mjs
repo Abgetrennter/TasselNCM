@@ -66,6 +66,8 @@ function createMockNcm() {
     getResourceName: () => null,
     getResourceArtists: () => null,
     dispatch: () => undefined,
+    requestLyricsRefresh: () => {},
+    onPlayProgress: () => () => {},
     subscribe: () => () => {},
     inspectStore: () => ({
       available: false,

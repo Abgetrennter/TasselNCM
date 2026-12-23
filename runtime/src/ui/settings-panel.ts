@@ -18,11 +18,16 @@ const PANEL_CSS = `
   justify-content: flex-end;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 160ms ease;
+  transition: opacity 160ms ease, background 160ms ease;
 }
 .backdrop.open {
   opacity: 1;
   pointer-events: auto;
+}
+.backdrop.clear {
+  background: transparent;
+  backdrop-filter: none;
+  pointer-events: none;
 }
 .drawer {
   width: 420px;
@@ -34,7 +39,12 @@ const PANEL_CSS = `
   display: flex;
   flex-direction: column;
   transform: translateX(24px);
-  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), background 160ms ease;
+}
+.backdrop.clear .drawer {
+  pointer-events: auto;
+  background: rgba(18, 20, 28, 0.94);
+  backdrop-filter: blur(16px);
 }
 .backdrop.open .drawer {
   transform: translateX(0);
@@ -93,6 +103,11 @@ button.btn {
 button.btn:hover {
   background: rgba(255, 255, 255, 0.14);
   border-color: rgba(255, 255, 255, 0.24);
+}
+button.btn.active {
+  background: rgba(236, 65, 65, 0.28);
+  border-color: rgba(236, 65, 65, 0.65);
+  color: #fff;
 }
 main {
   flex: 1;
@@ -284,7 +299,9 @@ export class SettingsPanel {
   private readonly shadow: ShadowRoot;
   private readonly backdrop: HTMLDivElement;
   private readonly listEl: HTMLElement;
+  private readonly previewBtn: HTMLButtonElement;
   private isOpen = false;
+  private previewClear = false;
 
   constructor(options: SettingsPanelOptions) {
     this.host = options.host;
@@ -326,6 +343,14 @@ export class SettingsPanel {
     const actions = document.createElement("div");
     actions.className = "header-actions";
 
+    this.previewBtn = document.createElement("button");
+    this.previewBtn.className = "btn";
+    this.previewBtn.title = "隐藏背景模糊以便实时查看网易云界面效果";
+    this.previewBtn.textContent = "透视";
+    this.previewBtn.addEventListener("click", () => {
+      this.setPreviewClear(!this.previewClear);
+    });
+
     const reloadBtn = document.createElement("button");
     reloadBtn.className = "btn";
     reloadBtn.textContent = "重载";
@@ -338,7 +363,7 @@ export class SettingsPanel {
     closeBtn.textContent = "关闭";
     closeBtn.addEventListener("click", () => this.close());
 
-    actions.append(reloadBtn, closeBtn);
+    actions.append(this.previewBtn, reloadBtn, closeBtn);
     header.append(actions);
 
     this.listEl = document.createElement("main");
@@ -384,6 +409,12 @@ export class SettingsPanel {
     } else {
       this.open();
     }
+  }
+
+  setPreviewClear(clear: boolean): void {
+    this.previewClear = clear;
+    this.backdrop.classList.toggle("clear", clear);
+    this.previewBtn.classList.toggle("active", clear);
   }
 
   private render(): void {

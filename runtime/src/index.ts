@@ -1,5 +1,10 @@
+import { actionEnhancementModule } from "../../modules/action-enhancement";
 import { bgEnhancedModule } from "../../modules/bg-enhanced";
+import { listScrollFixModule } from "../../modules/list-scroll-fix";
 import { roundCornerModule } from "../../modules/round-corner";
+import { secondaryWindowsModule } from "../../modules/secondary-windows";
+import { taskbarLyricsBridgeModule } from "../../modules/taskbar-lyrics-bridge";
+import { tinyNcmModule } from "../../modules/tiny-ncm";
 import { TasselBridge } from "./bridge";
 import { ModuleHost } from "./module-host";
 import { createNcmApi } from "./ncm";
@@ -52,26 +57,13 @@ function init(): void {
   host.register(diagnosticsSmokeModule);
   host.register(roundCornerModule);
   host.register(bgEnhancedModule);
+  host.register(tinyNcmModule);
+  host.register(actionEnhancementModule);
+  host.register(listScrollFixModule);
+  host.register(secondaryWindowsModule);
+  host.register(taskbarLyricsBridgeModule);
 
   let settingsPanel: SettingsPanel | null = null;
-  if (bootstrap.page === "main") {
-    const mountPanel = () => {
-      if (document.body && !settingsPanel) {
-        settingsPanel = new SettingsPanel({
-          version: bootstrap.version,
-          ncmVersion: bootstrap.ncmVersion,
-          host,
-          bridge,
-        });
-      }
-    };
-    if (document.body) {
-      mountPanel();
-    } else {
-      window.addEventListener("DOMContentLoaded", mountPanel, { once: true });
-    }
-  }
-
   const api: TasselGlobalApi = {
     version: bootstrap.version,
     page: bootstrap.page,
@@ -84,6 +76,7 @@ function init(): void {
     openSettings: () => settingsPanel?.open(),
     closeSettings: () => settingsPanel?.close(),
     toggleSettings: () => settingsPanel?.toggle(),
+    setSettingsPreview: (clear) => settingsPanel?.setPreviewClear(clear),
     reload: async () => {
       await host.deactivateAll();
       await host.activateAll();
@@ -92,12 +85,28 @@ function init(): void {
 
   window.tassel = api;
 
-  void host.activateAll().then(() => {
-    const s = host.summary();
-    console.log(
-      `[TasselNCM v${bootstrap.version}] Ready on page=${bootstrap.page} (active=${s.active.join(", ")})`,
-    );
-  });
+  const boot = () => {
+    if (bootstrap.page === "main" && document.body && !settingsPanel) {
+      settingsPanel = new SettingsPanel({
+        version: bootstrap.version,
+        ncmVersion: bootstrap.ncmVersion,
+        host,
+        bridge,
+      });
+    }
+    void host.activateAll().then(() => {
+      const s = host.summary();
+      console.log(
+        `[TasselNCM v${bootstrap.version}] Ready on page=${bootstrap.page} (active=${s.active.join(", ")})`,
+      );
+    });
+  };
+
+  if (document.body) {
+    boot();
+  } else {
+    window.addEventListener("DOMContentLoaded", boot, { once: true });
+  }
 }
 
 init();
