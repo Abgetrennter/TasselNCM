@@ -30,6 +30,8 @@ export interface RefinedNowPlayingConfig extends Record<string, unknown> {
   lyricFontWeight: 500 | 600 | 700;
   lyricOffsetMs: number;
   // Interaction
+  hijackCoverClick: boolean;
+  openOnStartup: boolean;
   autoHideControls: boolean;
   showFloatingTrigger: boolean;
 }
@@ -54,6 +56,8 @@ const DEFAULT_CONFIG: RefinedNowPlayingConfig = {
   lyricLineGap: 13,
   lyricFontWeight: 700,
   lyricOffsetMs: 0,
+  hijackCoverClick: true,
+  openOnStartup: false,
   autoHideControls: false,
   showFloatingTrigger: true,
 };
@@ -71,6 +75,7 @@ interface RnpGlobalBridge {
 declare global {
   interface Window {
     __tasselRnp?: RnpGlobalBridge;
+    __tasselRnpAutoOpened?: boolean;
   }
 }
 
@@ -140,6 +145,8 @@ function normalizeConfig(raw: Partial<RefinedNowPlayingConfig>): RefinedNowPlayi
     lyricLineGap: num(raw.lyricLineGap, DEFAULT_CONFIG.lyricLineGap, 6, 26),
     lyricFontWeight: weight,
     lyricOffsetMs: num(raw.lyricOffsetMs, DEFAULT_CONFIG.lyricOffsetMs, -2000, 2000),
+    hijackCoverClick: raw.hijackCoverClick !== false,
+    openOnStartup: raw.openOnStartup === true,
     autoHideControls: raw.autoHideControls === true,
     showFloatingTrigger: raw.showFloatingTrigger !== false,
   };
@@ -1270,6 +1277,33 @@ class RefinedNowPlayingApp {
     }, 4000);
   }
 
+  private isMiniBarCoverTarget(target: EventTarget | null): boolean {
+    if (!this.cfg.hijackCoverClick || this.isOpen || !(target instanceof Element)) {
+      return false;
+    }
+    if (target.closest("a, button, input")) {
+      return false;
+    }
+    const bar = target.closest("#page_pc_mini_bar");
+    if (!bar) {
+      return false;
+    }
+    const directCover = target.closest("#page_pc_mini_bar .side .left > :first-child");
+    if (directCover) {
+      return true;
+    }
+    const imgContainer = target.closest("div, span");
+    if (
+      imgContainer &&
+      bar.contains(imgContainer) &&
+      imgContainer.querySelector("img") &&
+      imgContainer.getBoundingClientRect().left < 120
+    ) {
+      return true;
+    }
+    return false;
+  }
+
   private bindEvents(): void {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.altKey && e.code === "KeyP") {
@@ -1287,6 +1321,29 @@ class RefinedNowPlayingApp {
     window.addEventListener("keydown", onKeyDown);
     this.disposers.push(() => window.removeEventListener("keydown", onKeyDown));
 
+    // Intercept bottom-left cover click in capture phase so NCM's onMouseUp vinyl page does not open.
+    const onCoverMouseUp = (e: MouseEvent) => {
+      if (!e.shiftKey && e.button === 0 && this.isMiniBarCoverTarget(e.target)) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      }
+    };
+    const onCoverClick = (e: MouseEvent) => {
+      if (!e.shiftKey && e.button === 0 && this.isMiniBarCoverTarget(e.target)) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        this.open();
+      }
+    };
+    document.addEventListener("mouseup", onCoverMouseUp, true);
+    document.addEventListener("click", onCoverClick, true);
+    this.disposers.push(() => {
+      document.removeEventListener("mouseup", onCoverMouseUp, true);
+      document.removeEventListener("click", onCoverClick, true);
+    });
+
     const onFullscreen = () => this.syncFullscreenBtn();
     document.addEventListener("fullscreenchange", onFullscreen);
     this.disposers.push(() => document.removeEventListener("fullscreenchange", onFullscreen));
@@ -1303,6 +1360,11 @@ class RefinedNowPlayingApp {
       if (!ready) return;
       this.syncTrackMeta();
       void this.ensureLyrics(this.currentTrackId);
+
+      if (this.cfg.openOnStartup && !window.__tasselRnpAutoOpened) {
+        window.__tasselRnpAutoOpened = true;
+        this.open();
+      }
 
       this.disposers.push(
         this.ctx.ncm.onPlayProgress((seconds) => {
@@ -1691,6 +1753,12 @@ class RefinedNowPlayingApp {
     // Section 4: Interaction
     const sMisc = makeSection("交互");
     sMisc.append(
+      makeToggle("默认播放页（点封面进入，Shift 进原版）", this.cfg.hijackCoverClick, (v) =>
+        this.patchConfig({ hijackCoverClick: v }, true),
+      ),
+      makeToggle("启动网易云时默认进入沉浸页", this.cfg.openOnStartup, (v) =>
+        this.patchConfig({ openOnStartup: v }, true),
+      ),
       makeToggle("静止 4 秒自动隐藏控件", this.cfg.autoHideControls, (v) =>
         this.patchConfig({ autoHideControls: v }, true),
       ),

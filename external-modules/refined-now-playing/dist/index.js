@@ -42,6 +42,8 @@ var __tasselModuleExport = (() => {
     lyricLineGap: 13,
     lyricFontWeight: 700,
     lyricOffsetMs: 0,
+    hijackCoverClick: true,
+    openOnStartup: false,
     autoHideControls: false,
     showFloatingTrigger: true
   };
@@ -96,6 +98,8 @@ var __tasselModuleExport = (() => {
       lyricLineGap: num(raw.lyricLineGap, DEFAULT_CONFIG.lyricLineGap, 6, 26),
       lyricFontWeight: weight,
       lyricOffsetMs: num(raw.lyricOffsetMs, DEFAULT_CONFIG.lyricOffsetMs, -2e3, 2e3),
+      hijackCoverClick: raw.hijackCoverClick !== false,
+      openOnStartup: raw.openOnStartup === true,
       autoHideControls: raw.autoHideControls === true,
       showFloatingTrigger: raw.showFloatingTrigger !== false
     };
@@ -1170,6 +1174,27 @@ var __tasselModuleExport = (() => {
         }
       }, 4e3);
     }
+    isMiniBarCoverTarget(target) {
+      if (!this.cfg.hijackCoverClick || this.isOpen || !(target instanceof Element)) {
+        return false;
+      }
+      if (target.closest("a, button, input")) {
+        return false;
+      }
+      const bar = target.closest("#page_pc_mini_bar");
+      if (!bar) {
+        return false;
+      }
+      const directCover = target.closest("#page_pc_mini_bar .side .left > :first-child");
+      if (directCover) {
+        return true;
+      }
+      const imgContainer = target.closest("div, span");
+      if (imgContainer && bar.contains(imgContainer) && imgContainer.querySelector("img") && imgContainer.getBoundingClientRect().left < 120) {
+        return true;
+      }
+      return false;
+    }
     bindEvents() {
       const onKeyDown = (e) => {
         if (e.altKey && e.code === "KeyP") {
@@ -1186,6 +1211,27 @@ var __tasselModuleExport = (() => {
       };
       window.addEventListener("keydown", onKeyDown);
       this.disposers.push(() => window.removeEventListener("keydown", onKeyDown));
+      const onCoverMouseUp = (e) => {
+        if (!e.shiftKey && e.button === 0 && this.isMiniBarCoverTarget(e.target)) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+        }
+      };
+      const onCoverClick = (e) => {
+        if (!e.shiftKey && e.button === 0 && this.isMiniBarCoverTarget(e.target)) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          this.open();
+        }
+      };
+      document.addEventListener("mouseup", onCoverMouseUp, true);
+      document.addEventListener("click", onCoverClick, true);
+      this.disposers.push(() => {
+        document.removeEventListener("mouseup", onCoverMouseUp, true);
+        document.removeEventListener("click", onCoverClick, true);
+      });
       const onFullscreen = () => this.syncFullscreenBtn();
       document.addEventListener("fullscreenchange", onFullscreen);
       this.disposers.push(() => document.removeEventListener("fullscreenchange", onFullscreen));
@@ -1199,6 +1245,10 @@ var __tasselModuleExport = (() => {
         if (!ready) return;
         this.syncTrackMeta();
         void this.ensureLyrics(this.currentTrackId);
+        if (this.cfg.openOnStartup && !window.__tasselRnpAutoOpened) {
+          window.__tasselRnpAutoOpened = true;
+          this.open();
+        }
         this.disposers.push(
           this.ctx.ncm.onPlayProgress((seconds) => {
             this.currentSeconds = seconds;
@@ -1596,6 +1646,16 @@ var __tasselModuleExport = (() => {
       );
       const sMisc = makeSection("\u4EA4\u4E92");
       sMisc.append(
+        makeToggle(
+          "\u9ED8\u8BA4\u64AD\u653E\u9875\uFF08\u70B9\u5C01\u9762\u8FDB\u5165\uFF0CShift \u8FDB\u539F\u7248\uFF09",
+          this.cfg.hijackCoverClick,
+          (v) => this.patchConfig({ hijackCoverClick: v }, true)
+        ),
+        makeToggle(
+          "\u542F\u52A8\u7F51\u6613\u4E91\u65F6\u9ED8\u8BA4\u8FDB\u5165\u6C89\u6D78\u9875",
+          this.cfg.openOnStartup,
+          (v) => this.patchConfig({ openOnStartup: v }, true)
+        ),
         makeToggle(
           "\u9759\u6B62 4 \u79D2\u81EA\u52A8\u9690\u85CF\u63A7\u4EF6",
           this.cfg.autoHideControls,
